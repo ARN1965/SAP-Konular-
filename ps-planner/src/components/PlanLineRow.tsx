@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { ExpenseLine, LaborLine } from '../types';
 import { CURRENCIES } from '../types';
 import { effectiveRate } from '../lib/calc';
+import { formatDateTR } from '../lib/dates';
 import { ensureExpenseType, updateExpenseLine, updateLaborLine } from '../lib/lines';
 import { useStore } from '../store';
 import { DistButton } from './shared';
@@ -13,6 +14,19 @@ interface Common {
   restW: number;
   grab: ReactNode;
   onDelete: () => void;
+}
+
+/** Satırın tarihleri bağlı olduğu task'tan (WBS ise alt task'lardan) gelir; burada yalnızca gösterilir. */
+export function InheritedDates({ ownerId, outside }: { ownerId: string; outside?: boolean }) {
+  const { cost } = useStore();
+  const sp = cost.schedule.get(ownerId);
+  if (!sp) return null;
+  return (
+    <span className={`ln-dates ${outside ? 'warn' : ''}`} title={outside ? 'Elle girilmiş aylık tutarlar task tarih aralığının dışında kalıyor (aylık dağılımı kontrol edin)' : 'Başlangıç/bitiş bağlı olduğu task\u0027tan gelir (salt okunur)'}>
+      {outside ? '⚠ ' : '📅 '}
+      {formatDateTR(sp.start)} – {formatDateTR(sp.end)}
+    </span>
+  );
 }
 
 /** Plan tablosunda task/WBS altındaki "Personel" (işçilik) satırı. */
@@ -41,6 +55,7 @@ export function LaborCells({ line, depth, nameW, restW, grab, onDelete }: Common
         </span>
       </div>
       <div className="c-rest" style={{ width: restW }}>
+        <InheritedDates ownerId={line.ownerId} outside={lc?.outside} />
         <label className="lf" style={{ width: 92 }} title="Work (saat)">
           <i>Work</i>
           <NumCell value={line.workHours} min={0} onCommit={(v) => update((p) => updateLaborLine(p, line.id, { workHours: v }))} />
@@ -101,6 +116,7 @@ export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete }: Comm
         </span>
       </div>
       <div className="c-rest" style={{ width: restW }}>
+        <InheritedDates ownerId={line.ownerId} outside={lc?.outside} />
         <label className="lf" style={{ width: 74 }} title="Miktar">
           <i>Mkt</i>
           <NumCell value={line.quantity} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { quantity: v }))} />

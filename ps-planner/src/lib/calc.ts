@@ -15,6 +15,8 @@ export interface LineCalc {
   monthly: Record<YearMonth, number>;
   distributed: number;
   rate?: number;
+  /** Elle girilmiş aylık tutarlar task tarih aralığının dışında kalıyorsa true. */
+  outside?: boolean;
 }
 
 export interface Bucket {
@@ -111,15 +113,20 @@ export function computeCosts(p: Project): CostResult {
     const chain = [lc.ownerId, ...ancestorIds(p, lc.ownerId)];
     for (const id of chain) addToBucket(nodeCost(id)[lc.kind], lc.currency, lc.planned, lc.monthly);
   };
+  const outsideTask = (d: Distribution, ownerId: string, monthly: Record<YearMonth, number>) => {
+    if (d.mode !== 'manual') return false;
+    const ok = new Set(distributionMonths(p, { mode: 'task' }, ownerId, schedule));
+    return Object.entries(monthly).some(([m, v]) => v && !ok.has(m));
+  };
   for (const l of p.laborLines) {
     const { planned, currency, rate } = laborLinePlanned(p, l);
     const monthly = distributeLine(p, l.distribution, l.ownerId, planned, schedule);
-    add({ id: l.id, kind: 'labor', ownerId: l.ownerId, currency, planned, monthly, distributed: sum(monthly), rate });
+    add({ id: l.id, kind: 'labor', ownerId: l.ownerId, currency, planned, monthly, distributed: sum(monthly), rate, outside: outsideTask(l.distribution, l.ownerId, monthly) });
   }
   for (const l of p.expenseLines) {
     const planned = expenseLinePlanned(l);
     const monthly = distributeLine(p, l.distribution, l.ownerId, planned, schedule);
-    add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly) });
+    add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly), outside: outsideTask(l.distribution, l.ownerId, monthly) });
   }
   const set = new Set<YearMonth>();
   for (const lc of lines.values()) for (const m of Object.keys(lc.monthly)) set.add(m);

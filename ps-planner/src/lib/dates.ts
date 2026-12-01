@@ -46,6 +46,18 @@ export function endDate(start: ISODate, duration: number, cal: Calendar): ISODat
   return fromDayNum(n);
 }
 
+/** `end` günü biten, `duration` iş günü süren görevin başlangıcı. */
+export function startFromEnd(end: ISODate, duration: number, cal: Calendar): ISODate {
+  let n = toDayNum(end);
+  while (!isWorkday(n, cal)) n--;
+  let left = Math.max(1, Math.round(duration)) - 1;
+  while (left > 0) {
+    n--;
+    if (isWorkday(n, cal)) left--;
+  }
+  return fromDayNum(n);
+}
+
 /** İki tarih arasındaki (uçlar dahil) iş günü sayısı, en az 1. */
 export function workdaysBetween(start: ISODate, end: ISODate, cal: Calendar): number {
   const a = toDayNum(start);

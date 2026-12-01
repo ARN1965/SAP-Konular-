@@ -12,6 +12,7 @@ import {
   moveDown,
   moveNode,
   moveUp,
+  nodeNumbers,
   outdent,
   resetCodes,
   rootNode,
@@ -23,14 +24,15 @@ import { nodeRows, planRows, type PlanRow } from '../lib/planRows';
 import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { Gantt, HEAD_H, ROW_H, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
+import { PredCell } from './DepEditor';
 import { ExpenseCells, LaborCells } from './PlanLineRow';
 import { clamp, trackDrag, usePref } from './resize';
 
 type DropPos = 'before' | 'after' | 'inside';
 
-type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct';
-const DEFAULT_COLS: Record<ColKey, number> = { name: 300, type: 76, start: 118, dur: 68, end: 118, pct: 52 };
-const MIN_COL: Record<ColKey, number> = { name: 120, type: 50, start: 90, dur: 44, end: 90, pct: 36 };
+type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred';
+const DEFAULT_COLS: Record<ColKey, number> = { name: 300, type: 76, start: 118, dur: 68, end: 118, pct: 52, pred: 110 };
+const MIN_COL: Record<ColKey, number> = { name: 120, type: 50, start: 90, dur: 44, end: 90, pct: 36, pred: 60 };
 
 export function PlanView() {
   const s = useStore();
@@ -38,11 +40,13 @@ export function PlanView() {
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
   const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
-  const [cols, setCols] = usePref<Record<ColKey, number>>('plan-cols', DEFAULT_COLS);
+  const [storedCols, setCols] = usePref<Record<ColKey, number>>('plan-cols', DEFAULT_COLS);
+  const cols = { ...DEFAULT_COLS, ...storedCols };
   const [detailH, setDetailH] = usePref<number | null>('plan-detail-h', null);
   const planRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
-  const leftW = cols.name + cols.type + cols.start + cols.dur + cols.end + cols.pct;
+  const rowNo = useMemo(() => nodeNumbers(project), [project]);
+  const leftW = cols.name + cols.type + cols.start + cols.dur + cols.end + cols.pct + cols.pred;
 
   const resizeCol = (k: ColKey, e: React.PointerEvent) => {
     const start = cols[k];
@@ -326,6 +330,10 @@ export function PlanView() {
                 %
                 {rz('pct')}
               </div>
+              <div className="c-pred" style={colStyle('pred')} title="Öncül: satır no + tür (FS/SS/FF/SF) + gecikme, örn. 3FS+2">
+                Öncül
+                {rz('pred')}
+              </div>
             </div>
             {rows.map((r) => {
               if (r.type !== 'node') return renderLine(r);
@@ -358,6 +366,9 @@ export function PlanView() {
                   }}
                 >
                   <div className="c-name" style={{ ...colStyle('name'), paddingLeft: 4 + r.depth * 16 }}>
+                    <span className="rowno" title="Satır no (Öncül sütununda kullanılır)">
+                      {rowNo.get(n.id)}
+                    </span>
                     <span
                       className="grab"
                       draggable={n.parentId !== null}
@@ -436,6 +447,9 @@ export function PlanView() {
                     ) : (
                       <span className="ro">{sp ? Math.round(sp.progress) : 0}</span>
                     )}
+                  </div>
+                  <div className="c-pred" style={colStyle('pred')}>
+                    {n.kind === 'task' ? <PredCell taskId={n.id} /> : <span className="ro" title="WBS tarihleri alt task'lardan otomatik hesaplanır">↑ otomatik</span>}
                   </div>
                 </div>
               );

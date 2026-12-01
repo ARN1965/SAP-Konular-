@@ -3,7 +3,7 @@ import type { ExpenseLine, LaborLine, PlanNode } from '../types';
 import { CURRENCIES } from '../types';
 import { useStore } from '../store';
 import { PS_HEADERS } from '../lib/excel';
-import { addMonths, monthLabel } from '../lib/dates';
+import { addMonths, formatDateTR, monthLabel } from '../lib/dates';
 import { effectiveRate } from '../lib/calc';
 import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, ensureExpenseType, extendMonthRange, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine, type LineKind } from '../lib/lines';
 import { addTask, addWbs, childIndex, childrenOf, deleteNode, moveDown, moveNode, moveUp, resetCodes, rootNode, updateNode } from '../lib/tree';
@@ -106,13 +106,26 @@ export function PsTableView() {
     update((p) => setLineMonth(p, kind, id, ym, v, cur));
   };
 
-  const monthCells = (kind: LineKind, id: string) =>
-    months.map((m) => (
+  const dateCells = (ownerId: string | undefined, title: string) => {
+    const sp = ownerId ? cost.schedule.get(ownerId) : undefined;
+    return [sp?.start, sp?.end].map((d, i) => (
+      <td key={'d' + i} className="muted ro-date" title={title} style={{ minWidth: 86, whiteSpace: 'nowrap' }}>
+        {d ? formatDateTR(d) : ''}
+      </td>
+    ));
+  };
+  const monthCells = (kind: LineKind, id: string) => [
+    ...dateCells(cost.lines.get(id)?.ownerId, "Başlangıç/bitiş bağlı olduğu task'tan gelir (salt okunur)"),
+    ...months.map((m) => (
       <td key={m} className="num" style={{ minWidth: 84 }}>
         <NumCell value={cost.lines.get(id)?.monthly[m] ?? 0} min={0} onCommit={(v) => setMonth(kind, id, m, v)} />
       </td>
-    ));
-  const emptyMonths = () => months.map((m) => <td key={m} />);
+    )),
+  ];
+  const emptyMonths = (nodeId: string, isWbs: boolean) => [
+    ...dateCells(nodeId, isWbs ? "WBS tarihleri alt task'lardan otomatik hesaplanır (salt okunur)" : "Task tarihleri Plan sekmesinden / bağımlılıklardan gelir"),
+    ...months.map((m) => <td key={m} />),
+  ];
 
   const lineActions = (kind: LineKind, id: string, ownerId: string) => {
     const lc = cost.lines.get(id);
@@ -185,7 +198,7 @@ export function PsTableView() {
         {Array.from({ length: 8 }, (_, i) => (
           <td key={i} />
         ))}
-        {emptyMonths()}
+        {emptyMonths(n.id, n.kind === 'wbs')}
       </tr>
     );
   };
@@ -435,6 +448,8 @@ export function PsTableView() {
               {PS_HEADERS.map((h, i) => (
                 <th key={i}>{h}</th>
               ))}
+              <th title="Salt okunur: task'tan / alt task'lardan gelir">Başlangıç</th>
+              <th title="Salt okunur: task'tan / alt task'lardan gelir">Bitiş</th>
               {months.map((m) => (
                 <th key={m} className="num">
                   {monthLabel(m)}

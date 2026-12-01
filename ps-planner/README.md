@@ -14,7 +14,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 
 | Sekme | Ne yapılır |
 | --- | --- |
-| **Plan (WBS + Gantt)** | WBS ekle/sil/yeniden adlandır, girinti/çıkıntı, sürükle-bırak ile taşı; WBS kodu otomatik (`Kodları otomatik yap`) veya elle. Task: başlangıç, süre (iş günü), tip (İşçilik/Masraf), ilerleme %. Gantt: gün/hafta/ay ölçeği, barı sürükleyerek **taşı**, kenarından çekerek **süreyi değiştir**, barın sağındaki daireyi başka bara sürükleyerek **bağımlılık (Bitişte Başla)** kur; WBS özet çubukları otomatik hesaplanır. |
+| **Plan (WBS + Gantt)** | WBS ekle/sil/yeniden adlandır, girinti/çıkıntı, sürükle-bırak ile taşı; WBS kodu otomatik (`Kodları otomatik yap`) veya elle. Task: başlangıç, süre (iş günü), tip (İşçilik/Masraf), ilerleme %. Gantt: gün/hafta/ay ölçeği, barı sürükleyerek **taşı**, kenarından çekerek **süreyi değiştir**, barın uçlarındaki daireleri başka bara sürükleyerek **bağımlılık (FS/SS/FF/SF)** kur (ayrıntı: *Bağımlılıklar* bölümü); WBS özet çubukları otomatik hesaplanır. |
 | **Detay paneli** | Seçili WBS/task için kaynak ataması (Work saat), masraf satırları ve öncül task'lar. |
 | **Kaynaklar** | İşçilik türleri (P1/P2/P3…, saatlik ücret, para birimi), personel listesi, aylık/haftalık **kaynak yükü** (aşırı yükleme kırmızı). |
 | **Masraflar** | Masraf çeşidi (kod + ad), masraf satırları: miktar × birim fiyat, ölçü birimi, para birimi. |
@@ -37,6 +37,31 @@ Tek veri modeli vardır: aşağıdaki ekranların hepsi aynı veriyi düzenler; 
   - Ctrl+Z / Ctrl+Y hücre dışındayken (veya hücrede yazı yazmadıysanız) üst çubuktaki Geri al/Yinele ile aynı çalışır.
 - **Detay paneli** (Plan sekmesi) ve **Masraflar** sekmesi de masraf satırı ekleme/düzenleme sunar.
 
+## Bağımlılıklar, satır tarihleri ve WBS tarihleri
+
+**Dört bağımlılık türü + gecikme/öne alma (gün):**
+
+| Tür | Anlamı | Ardıl task'ın tarihi |
+|---|---|---|
+| **FS** Bitişte Başla | öncül bitince ardıl başlar | başlangıç ≥ öncül bitişinden sonraki iş günü + gecikme |
+| **SS** Başlangıçta Başla | ikisi birlikte başlar | başlangıç ≥ öncül başlangıcı + gecikme |
+| **FF** Bitişte Bit | ikisi birlikte biter | bitiş ≥ öncül bitişi + gecikme |
+| **SF** Başlangıçta Bit | öncül başlayınca ardıl biter | bitiş ≥ öncül başlangıcı + gecikme |
+
+Gecikme negatif olursa (örn. -2) öne alma (lead) demektir. **Bağımlılıkları otomatik uygula** açıkken ardıl task yalnızca gerekirse ileri itilir (hiç geri çekilmez); kapalıyken kural ihlali olan oklar **kırmızı kesikli** çizilir.
+
+Üç yerden kurulur/düzenlenir (hepsi aynı veriyi yazar):
+- **Gantt'ta görsel:** task barının üzerine gelince iki uçta daire çıkar — **sağ daire** bitişten (FS/FF), **sol daire** başlangıçtan (SS/SF) bağlar. Daireyi başka bir barın **sol yarısına** (hedef başlangıç) ya da **sağ yarısına** (hedef bitiş) sürükleyip bırakın; tür kaynak ucu + hedef yarısından belirlenir, hedef bar bırakılacak uçta vurgulanır. Okun üzerine tıklayınca açılan pencerede **türü ve gecikmeyi değiştirebilir veya silebilirsiniz**. Ok uçları türe göre doğru kenarlara bağlanır.
+- **Plan tablosu → Öncül sütunu:** hücreye tıklayın (örn. `3FS; 7SS+2`; sayı satır numarasıdır), açılan pencerede öncül task, tür ve gecikme seçip ekleyin.
+- **Detay paneli → Bağımlılıklar:** öncül listesi (tür/gecikme/sil) ve **Ardıl task'lar** listesi.
+
+**Döngü koruması:** döngü oluşturacak ya da aynı iki task arasında zaten bağımlılık olan bağlantı reddedilir ve uyarı gösterilir.
+
+**Satırlar task'ın tarihlerini izler:** İşçilik (Personel) ve Masraf satırlarının kendi tarihi yoktur; bağlı oldukları task'ın başlangıç/bitişini kullanır (Plan'da 📅 ile, PS tablosunda salt-okunur Başlangıç/Bitiş sütunlarıyla gösterilir). Task tarihi elle, sürükleyerek ya da bağımlılıkla değişince **"Eşit" dağılımlı satırların aylık tutarları yeni tarih aralığına göre otomatik yeniden dağıtılır**. Elle girilmiş aylık değerler korunur; task aralığı dışında kalan tutar varsa satırda ⚠ uyarı çıkar.
+
+**WBS tarihleri aşağıdan yukarıya hesaplanır:** WBS başlangıcı = altındaki task/WBS'lerin en erken başlangıcı, bitişi = en geç bitişi (tüm seviyelere yukarı doğru); süre buna göre gösterilir. WBS tarihleri elle düzenlenmez; Plan tablosunda, Gantt özet çubuklarında, PS tablosunda ve Detay panelinde görünür.
+
+**Uyumluluk:** eski proje/JSON dosyaları ve bağımlılık türü olmayan Excel dosyaları açıldığında bağımlılıklar FS (gecikme 0) kabul edilir. Excel'in `Bağımlılıklar` sayfasında 6. sütun `Tür (FS/SS/FF/SF)` ile `Gecikme (gün)` korunur.
 ## Ekranı büyütme / yeniden boyutlandırma
 Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek ayarlanabilir. Ayarlar tarayıcıda saklanır; **çift tıklama** ilgili ayarı varsayılana döndürür.
 - **Yatay ayırıcı (WBS ↔ Gantt):** tablonun sağ kenarındaki çubuğu sürükleyin.
@@ -68,7 +93,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # birim testleri (maliyet, aylık dağıtım, ağaç, bağımlılık, Excel gidiş-dönüş)
+npm test           # 43 birim testi (maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 

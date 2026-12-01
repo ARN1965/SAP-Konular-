@@ -1,5 +1,5 @@
-import type { Project, TaskNode } from '../types';
-import { addWorkdays, endDate, normalizeStart, workdaysBetween } from './dates';
+import type { Calendar, Dependency, DependencyType, Distribution, Project, TaskNode } from '../types';
+import { addWorkdays, endDate, normalizeStart, startFromEnd, workdaysBetween } from './dates';
 import { childIndex } from './tree';
 
 export function taskEnd(p: Project, t: TaskNode): string {
@@ -47,7 +47,39 @@ export function computeSchedule(p: Project): Map<string, Span> {
   return out;
 }
 
-/** FS (+gecikme) bağımlılıklarını uygular: ardıl task'lar gerekirse ileri kaydırılır. */
+export const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];
+export const DEP_LABEL: Record<DependencyType, string> = {
+  FS: 'Bitişte Başla (FS)',
+  SS: 'Başlangıçta Başla (SS)',
+  FF: 'Bitişte Bitir (FF)',
+  SF: 'Başlangıçta Bitir (SF)',
+};
+
+/** Öncülün konumuna göre ardıl task'ın en erken başlayabileceği gün (tüm bağımlılık türleri + gecikme/öne alma). */
+export function earliestStart(d: Pick<Dependency, 'type' | 'lag'>, predStart: string, predDuration: number, succDuration: number, cal: Calendar): string {
+  const lag = d.lag || 0;
+  const predEnd = endDate(predStart, predDuration, cal);
+  switch (d.type ?? 'FS') {
+    case 'SS':
+      return addWorkdays(predStart, lag, cal);
+    case 'FF':
+      return startFromEnd(addWorkdays(predEnd, lag, cal), succDuration, cal);
+    case 'SF':
+      return startFromEnd(addWorkdays(predStart, lag, cal), succDuration, cal);
+    default:
+      return addWorkdays(predEnd, 1 + lag, cal);
+  }
+}
+
+/** Bağımlılık şu anki tarihlerde sağlanmıyorsa true (otomatik zamanlama kapalıyken uyarı için). */
+export function isViolated(p: Project, d: Dependency): boolean {
+  const a = p.nodes.find((n) => n.id === d.from);
+  const b = p.nodes.find((n) => n.id === d.to);
+  if (!a || !b || a.kind !== 'task' || b.kind !== 'task') return false;
+  return b.start < earliestStart(d, a.start, a.durationDays, b.durationDays, p.calendar);
+}
+
+/** Bağımlılıkları (FS/SS/FF/SF + gecikme) uygular: ardıl task'lar gerekirse ileri kaydırılır. */
 export function applyDependencies(p: Project): Project {
   if (!p.dependencies.length) return p;
   const tasks = new Map(p.nodes.filter((n): n is TaskNode => n.kind === 'task').map((n) => [n.id, n]));
@@ -69,12 +101,12 @@ export function applyDependencies(p: Project): Project {
     }
   }
   for (const id of order) {
+    const me = tasks.get(id)!;
     let start = starts.get(id)!;
     for (const d of deps) {
       if (d.to !== id) continue;
       const pred = tasks.get(d.from)!;
-      const predEnd = endDate(starts.get(d.from)!, pred.durationDays, p.calendar);
-      const earliest = addWorkdays(predEnd, 1 + (d.lag || 0), p.calendar);
+      const earliest = earliestStart(d, starts.get(d.from)!, pred.durationDays, me.durationDays, p.calendar);
       if (start < earliest) start = earliest;
     }
     start = normalizeStart(start, p.calendar);
@@ -93,6 +125,29 @@ export function applyDependencies(p: Project): Project {
   return changed ? { ...p, nodes } : p;
 }
 
+/**
+ * Satırlar (kaynak/masraf) tarihlerini bağlı oldukları task'tan (WBS ise alt task'lardan) alır.
+ * Bir sahibin tarih aralığı değişince "seçili aylara eşit" dağıtım "task tarihlerine göre"ye döner;
+ * elle girilmiş aylıklar korunur (Maliyet/PS tablosunda uyarı gösterilir).
+ */
+export function followTaskDates(prev: Project, next: Project): Project {
+  if (prev === next || (!next.laborLines.length && !next.expenseLines.length)) return next;
+  const a = computeSchedule(prev);
+  const b = computeSchedule(next);
+  const changed = new Set<string>();
+  for (const [id, s] of b) {
+    const o = a.get(id);
+    if (o && (o.start !== s.start || o.end !== s.end)) changed.add(id);
+  }
+  if (!changed.size) return next;
+  const fix = <T extends { ownerId: string; distribution: Distribution }>(ls: T[]): T[] =>
+    ls.some((l) => changed.has(l.ownerId) && l.distribution.mode === 'even')
+      ? ls.map((l) => (changed.has(l.ownerId) && l.distribution.mode === 'even' ? { ...l, distribution: { mode: 'task' } as Distribution } : l))
+      : ls;
+  const laborLines = fix(next.laborLines);
+  const expenseLines = fix(next.expenseLines);
+  return laborLines === next.laborLines && expenseLines === next.expenseLines ? next : { ...next, laborLines, expenseLines };
+}
 export function durationFromDates(p: Project, start: string, end: string): number {
   return workdaysBetween(start, end, p.calendar);
 }

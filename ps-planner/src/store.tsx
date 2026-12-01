@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Project } from './types';
-import { applyDependencies } from './lib/schedule';
+import { applyDependencies, followTaskDates } from './lib/schedule';
 import { computeCosts, type CostResult } from './lib/calc';
 import { renumber, rootNode } from './lib/tree';
 import { loadSampleProject } from './sample/sample';
@@ -18,7 +18,7 @@ export function validateProject(x: unknown): Project {
     resources: p.resources ?? [],
     laborTypes: p.laborTypes ?? [],
     expenseTypes: p.expenseTypes ?? [],
-    dependencies: p.dependencies ?? [],
+    dependencies: (p.dependencies ?? []).map((d) => ({ ...d, type: d.type ?? 'FS', lag: d.lag ?? 0 })),
     fx: { [p.baseCurrency]: 1, ...(p.fx ?? {}) },
     autoSchedule: p.autoSchedule ?? true,
     calendar: p.calendar ?? 'work5',
@@ -103,7 +103,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const projectRef = useRef(project);
   projectRef.current = project;
 
-  const finalize = useCallback((p: Project) => (p.autoSchedule ? applyDependencies(p) : p), []);
+  const finalize = useCallback((p: Project, prev: Project) => followTaskDates(prev, p.autoSchedule ? applyDependencies(p) : p), []);
 
   const pushPast = useCallback(() => {
     pastRef.current = [...pastRef.current.slice(-MAX_HISTORY + 1), projectRef.current];
@@ -112,7 +112,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const update = useCallback(
     (fn: (p: Project) => Project) => {
-      const next = finalize(fn(projectRef.current));
+      const next = finalize(fn(projectRef.current), projectRef.current);
       if (next === projectRef.current) return;
       pushPast();
       projectRef.current = next;
@@ -128,7 +128,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   const live = useCallback(
     (fn: (p: Project) => Project) => {
-      const next = finalize(fn(projectRef.current));
+      const next = finalize(fn(projectRef.current), projectRef.current);
       projectRef.current = next;
       setProject(next);
     },

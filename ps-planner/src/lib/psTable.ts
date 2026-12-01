@@ -10,7 +10,8 @@ export interface PsRowRef {
   id: string;
 }
 
-export const PS_MONTH_COL = 14;
+/** 14 Excel sütunu + 2 salt okunur tarih sütunu (Başlangıç/Bitiş) */
+export const PS_MONTH_COL = 16;
 
 const trKey = (s: string) =>
   s

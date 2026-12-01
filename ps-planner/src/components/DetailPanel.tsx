@@ -1,7 +1,8 @@
 import { useStore } from '../store';
-import { addDependency, getNode, linesOf, uid } from '../lib/tree';
+import { getNode, linesOf, uid } from '../lib/tree';
+import { TaskDepsEditor } from './DepEditor';
 import { ExpenseLineRow, LaborLineRow, newExpenseLine, nodePath } from './shared';
-import { Btn, Empty, NumCell, SelectCell, fmt } from './ui';
+import { Btn, Empty, fmt } from './ui';
 import { nodeTotals } from '../lib/calc';
 import { formatDateTR } from '../lib/dates';
 
@@ -12,9 +13,7 @@ export function DetailPanel() {
   const { labor, expense } = linesOf(project, node.id);
   const tot = nodeTotals(project, cost, node.id);
   const sp = cost.schedule.get(node.id);
-  const preds = node.kind === 'task' ? project.dependencies.filter((d) => d.to === node.id) : [];
   const succs = node.kind === 'task' ? project.dependencies.filter((d) => d.from === node.id) : [];
-  const candidates = project.nodes.filter((n) => n.kind === 'task' && n.id !== node.id && !preds.some((d) => d.from === n.id));
 
   const addLabor = () => {
     const r = project.resources[0];
@@ -34,6 +33,7 @@ export function DetailPanel() {
         {sp && (
           <span className="muted">
             {formatDateTR(sp.start)} – {formatDateTR(sp.end)}
+            {node.kind === 'wbs' && " (alt task'lardan otomatik)"}
           </span>
         )}
         <span className="muted">
@@ -100,47 +100,10 @@ export function DetailPanel() {
         </section>
         {node.kind === 'task' && (
           <section>
-            <h4>Bağımlılıklar (Bitişte Başla, FS)</h4>
-            {preds.length > 0 && (
-              <table className="grid">
-                <thead>
-                  <tr>
-                    <th>Öncül task</th>
-                    <th className="num">Gecikme (gün)</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {preds.map((d) => (
-                    <tr key={d.id}>
-                      <td>{nodePath(project, d.from)}</td>
-                      <td style={{ width: 90 }}>
-                        <NumCell value={d.lag} decimals={0} onCommit={(v) => update((p) => ({ ...p, dependencies: p.dependencies.map((x) => (x.id === d.id ? { ...x, lag: Math.round(v) } : x)) }))} />
-                      </td>
-                      <td>
-                        <Btn kind="ghost" onClick={() => update((p) => ({ ...p, dependencies: p.dependencies.filter((x) => x.id !== d.id) }))}>
-                          🗑
-                        </Btn>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-            <div style={{ marginTop: 6, maxWidth: 360 }}>
-              <SelectCell
-                value=""
-                placeholder="+ Öncül task ekle…"
-                options={candidates.map((n) => ({ value: n.id, label: nodePath(project, n.id) }))}
-                onChange={(v) => {
-                  if (!v) return;
-                  const next = addDependency(project, v, node.id, 0);
-                  if (next === project) notify('Bu bağımlılık döngü oluşturur ya da zaten var.');
-                  else update((p) => addDependency(p, v, node.id, 0));
-                }}
-              />
-            </div>
-            {succs.length > 0 && <p className="muted">Ardıl task: {succs.map((d) => nodePath(project, d.to)).join('; ')}</p>}
+            <h4>Bağımlılıklar (öncül task · tür · gecikme)</h4>
+            <TaskDepsEditor taskId={node.id} />
+            {succs.length > 0 && <p className="muted">Ardıl task: {succs.map((d) => `${nodePath(project, d.to)} (${d.type}${d.lag ? (d.lag > 0 ? "+" : "") + d.lag : ""})`).join("; ")}</p>}
+            <p className="muted">Kaynak ve masraf satırları bu task&apos;ın başlangıç/bitiş tarihlerini izler.</p>
           </section>
         )}
       </div>

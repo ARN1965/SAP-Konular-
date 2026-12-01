@@ -87,11 +87,16 @@ export interface ExpenseLine {
   qtyInTaskCol?: boolean;
 }
 
+/** FS: bitişte başla, SS: başlangıçta başla, FF: bitişte bitir, SF: başlangıçta bitir. */
+export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF';
+
 export interface Dependency {
   id: string;
   from: string; // öncül task
   to: string; // ardıl task
-  lag: number; // gün (FS + gecikme)
+  /** Eski dosyalarda yoktur; yoksa FS kabul edilir. */
+  type: DependencyType;
+  lag: number; // iş günü; negatif = öne alma (lead)
 }
 
 export interface Project {

@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
-import type { TaskNode } from '../types';
+import type { DependencyType, TaskNode } from '../types';
 import { useStore } from '../store';
 import { addDays, fromDayNum, isWorkday, monthShort, normalizeStart, todayISO, toDayNum, workdaysBetween } from '../lib/dates';
 import { addDependency } from '../lib/tree';
+import { DEP_LABEL, isViolated } from '../lib/schedule';
+import { DepPopover } from './DepEditor';
 import type { PlanRow } from '../lib/planRows';
 
 export type Zoom = 'day' | 'week' | 'month';
@@ -14,6 +16,10 @@ export interface Range {
   t0: number; // ilk gün numarası
   days: number;
 }
+
+type Side = 'start' | 'end';
+
+const TYPE_OF: Record<string, DependencyType> = { 'end>start': 'FS', 'start>start': 'SS', 'end>end': 'FF', 'start>end': 'SF' };
 
 interface Drag {
   id: string;
@@ -77,12 +83,14 @@ function headerCells(range: Range, zoom: Zoom, ppd: number) {
 }
 
 export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
-  const { project, cost, selectedId, selectedLineId, select, selectLine, begin, live, update } = useStore();
+  const { project, cost, selectedId, selectedLineId, select, selectLine, begin, live, update, notify } = useStore();
   const { rows, zoom, range } = props;
   const ppd = PX_PER_DAY[zoom];
   const width = range.days * ppd;
   const drag = useRef<Drag | null>(null);
-  const [link, setLink] = useState<{ from: string; x: number; y: number } | null>(null);
+  const [link, setLink] = useState<{ from: string; side: Side; x: number; y: number } | null>(null);
+  const [hover, setHover] = useState<{ id: string; side: Side } | null>(null);
+  const [depPop, setDepPop] = useState<{ id: string; x: number; y: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
   const hdr = headerCells(range, zoom, ppd);
   const x = (iso: string) => (toDayNum(iso) - range.t0) * ppd;
@@ -128,25 +136,37 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
     window.addEventListener('mouseup', up);
   };
 
-  const startLink = (e: React.MouseEvent, t: TaskNode) => {
+  const startLink = (e: React.MouseEvent, t: TaskNode, side: Side) => {
     e.stopPropagation();
     e.preventDefault();
     const rect = bodyRef.current!.getBoundingClientRect();
     const pos = (ev: MouseEvent) => ({ x: ev.clientX - rect.left, y: ev.clientY - rect.top });
-    setLink({ from: t.id, ...pos(e.nativeEvent) });
-    const move = (ev: MouseEvent) => setLink({ from: t.id, ...pos(ev) });
+    const target = (ev: MouseEvent) => {
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('[data-task-id]') as HTMLElement | null;
+      if (!el || !el.dataset.taskId || el.dataset.taskId === t.id) return null;
+      const r = el.getBoundingClientRect();
+      return { id: el.dataset.taskId, side: (ev.clientX < r.left + r.width / 2 ? 'start' : 'end') as Side };
+    };
+    setLink({ from: t.id, side, ...pos(e.nativeEvent) });
+    const move = (ev: MouseEvent) => {
+      setLink({ from: t.id, side, ...pos(ev) });
+      setHover(target(ev));
+    };
     const up = (ev: MouseEvent) => {
       window.removeEventListener('mousemove', move);
       window.removeEventListener('mouseup', up);
       setLink(null);
-      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('[data-task-id]') as HTMLElement | null;
-      const to = el?.dataset.taskId;
-      if (to && to !== t.id) update((p) => addDependency(p, t.id, to, 0));
+      setHover(null);
+      const tg = target(ev);
+      if (!tg) return;
+      const type = TYPE_OF[`${side}>${tg.side}`];
+      const next = addDependency(project, t.id, tg.id, 0, type);
+      if (next === project) notify('Bu bağımlılık döngü oluşturur ya da bu iki task arasında zaten bir bağımlılık var (okuna tıklayıp türünü değiştirebilirsiniz).');
+      else update((p) => addDependency(p, t.id, tg.id, 0, type));
     };
     window.addEventListener('mousemove', move);
     window.addEventListener('mouseup', up);
   };
-
   const barY = (i: number) => i * ROW_H;
   const deps = project.dependencies
     .map((d) => {
@@ -155,18 +175,21 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
       const sa = cost.schedule.get(d.from);
       const sb = cost.schedule.get(d.to);
       if (a === undefined || b === undefined || !sa || !sb) return null;
-      const x1 = x(sa.end) + ppd;
+      const t = d.type ?? 'FS';
+      const fromEnd = t === 'FS' || t === 'FF';
+      const toEnd = t === 'FF' || t === 'SF';
+      const x1 = fromEnd ? x(sa.end) + ppd : x(sa.start);
+      const x2 = toEnd ? x(sb.end) + ppd : x(sb.start);
       const y1 = barY(a) + ROW_H / 2;
-      const x2 = x(sb.start);
       const y2 = barY(b) + ROW_H / 2;
-      const path =
-        x2 >= x1 + 14
-          ? `M${x1},${y1} H${x1 + 7} V${y2} H${x2}`
-          : `M${x1},${y1} H${x1 + 7} V${y2 + (y2 > y1 ? -ROW_H / 2 : ROW_H / 2)} H${x2 - 7} V${y2} H${x2}`;
-      return { id: d.id, path };
+      const s1 = x1 + (fromEnd ? 8 : -8);
+      const simple = toEnd ? s1 >= x2 + 4 : s1 <= x2 - 4;
+      const ym = y2 + (y1 < y2 ? -ROW_H / 2 : ROW_H / 2);
+      const t1 = x2 + (toEnd ? 8 : -8);
+      const path = simple ? `M${x1},${y1} H${s1} V${y2} H${x2}` : `M${x1},${y1} H${s1} V${ym} H${t1} V${y2} H${x2}`;
+      return { id: d.id, path, bad: !project.autoSchedule && isViolated(project, d), title: `${DEP_LABEL[t]}${d.lag ? `, ${d.lag > 0 ? '+' : ''}${d.lag} gün` : ''}` };
     })
-    .filter(Boolean) as { id: string; path: string }[];
-
+    .filter(Boolean) as { id: string; path: string; bad: boolean; title: string }[];
   const gridLines =
     zoom === 'day' ? hdr.bottom.filter((c) => c.weekend) : hdr.top;
 
@@ -202,17 +225,39 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
         {toDayNum(today) >= range.t0 && toDayNum(today) < range.t0 + range.days && <div className="g-today" style={{ left: x(today) + ppd / 2 }} title={`Bugün: ${today}`} />}
         <svg className="g-deps" width={width} height={rows.length * ROW_H}>
           <defs>
-            <marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-              <path d="M0,0 L7,3.5 L0,7 z" fill="#5b6b7e" />
-            </marker>
+            {[
+              ['arr', '#5b6b7e'],
+              ['arr-bad', '#dc2626'],
+              ['arr-sel', '#1f6feb'],
+            ].map(([id, c]) => (
+              <marker key={id} id={id} markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+                <path d="M0,0 L7,3.5 L0,7 z" fill={c} />
+              </marker>
+            ))}
           </defs>
-          {deps.map((d) => (
-            <path key={d.id} d={d.path} fill="none" stroke="#5b6b7e" strokeWidth="1.2" markerEnd="url(#arr)" />
-          ))}
+          {deps.map((d) => {
+            const sel = depPop?.id === d.id;
+            const col = sel ? '#1f6feb' : d.bad ? '#dc2626' : '#5b6b7e';
+            return (
+              <g key={d.id} className="g-dep">
+                <path d={d.path} fill="none" stroke={col} strokeWidth={sel ? 2 : 1.2} strokeDasharray={d.bad ? '4 3' : undefined} markerEnd={`url(#${sel ? 'arr-sel' : d.bad ? 'arr-bad' : 'arr'})`} />
+                <path
+                  className="g-dep-hit"
+                  d={d.path}
+                  fill="none"
+                  stroke="transparent"
+                  strokeWidth="10"
+                  onClick={(e) => setDepPop({ id: d.id, x: e.clientX + 8, y: e.clientY + 8 })}
+                >
+                  <title>{`${d.title} — tür/gecikme için tıklayın`}</title>
+                </path>
+              </g>
+            );
+          })}
           {link && (() => {
             const i = rowIndex.get(link.from)!;
             const s = cost.schedule.get(link.from)!;
-            return <line x1={x(s.end) + ppd} y1={barY(i) + ROW_H / 2} x2={link.x} y2={link.y} stroke="#1f6feb" strokeWidth="1.5" strokeDasharray="4 3" />;
+            return <line x1={link.side === 'end' ? x(s.end) + ppd : x(s.start)} y1={barY(i) + ROW_H / 2} x2={link.x} y2={link.y} stroke="#1f6feb" strokeWidth="1.5" strokeDasharray="4 3" />;
           })()}
         </svg>
         {rows.map((r, i) => {
@@ -235,7 +280,7 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
             <div
               key={n.id}
               data-task-id={n.id}
-              className={`g-bar ${n.taskType} ${selectedId === n.id ? 'sel' : ''}`}
+              className={`g-bar ${n.taskType} ${selectedId === n.id ? 'sel' : ''} ${hover?.id === n.id ? 'drop-' + hover.side : ''}`}
               style={{ left, width: w, top: barY(i) + 6 }}
               title={`${n.name}\n${sp.start} → ${sp.end}  (${n.durationDays} gün, %${n.progress})`}
               onMouseDown={(e) => startDrag(e, n, 'move')}
@@ -243,12 +288,14 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
               <div className="g-fill" style={{ width: `${n.progress}%` }} />
               <span className="g-grip l" onMouseDown={(e) => startDrag(e, n, 'left')} />
               <span className="g-grip r" onMouseDown={(e) => startDrag(e, n, 'right')} />
-              <span className="g-link" title="Bağımlılık oluşturmak için sürükleyip başka bir task'ın üzerine bırakın" onMouseDown={(e) => startLink(e, n)} />
+              <span className="g-link r" title="Bitişten bağımlılık (FS/FF): sürükleyip başka bir task'ın başlangıç ya da bitiş yarısına bırakın" onMouseDown={(e) => startLink(e, n, 'end')} />
+              <span className="g-link l" title="Başlangıçtan bağımlılık (SS/SF): sürükleyip başka bir task'ın başlangıç ya da bitiş yarısına bırakın" onMouseDown={(e) => startLink(e, n, 'start')} />
               {w > 70 && <span className="g-label">{n.name}</span>}
             </div>
           );
         })}
       </div>
+      {depPop && <DepPopover depId={depPop.id} x={depPop.x} y={depPop.y} onClose={() => setDepPop(null)} />}
     </div>
   );
 }

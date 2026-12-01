@@ -83,6 +83,10 @@
 .c-pct {
   width: 52px;
 }
+.c-pred {
+  width: 110px;
+  overflow: hidden;
+}
 .p-row {
   display: flex;
   align-items: center;
@@ -367,6 +371,13 @@
 .g-grip.r {
   right: -2px;
 }
+.g-link.l {
+  left: -14px;
+  right: auto;
+}
+.g-link.r {
+  right: -14px;
+}
 .g-link {
   position: absolute;
   right: -14px;
@@ -502,4 +513,91 @@ body.resizing {
   display: flex;
   gap: 10px;
   align-items: center;
+}
+
+/* Bağımlılıklar */
+.g-bar.drop-start {
+  box-shadow: inset 12px 0 0 rgba(31, 111, 235, 0.55), 0 0 0 1px #1f6feb;
+}
+.g-bar.drop-end {
+  box-shadow: inset -12px 0 0 rgba(31, 111, 235, 0.55), 0 0 0 1px #1f6feb;
+}
+.g-dep-hit {
+  pointer-events: stroke;
+  cursor: pointer;
+}
+.g-dep:hover path:first-child {
+  stroke-width: 2.4;
+}
+.pred-chip {
+  width: 100%;
+  height: 22px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #f1f5f9;
+  font-size: 11px;
+  text-align: left;
+  padding: 0 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pred-chip.empty {
+  color: var(--muted, #94a3b8);
+  background: transparent;
+  border-style: dashed;
+  text-align: center;
+}
+.pred-chip:hover {
+  border-color: var(--accent);
+}
+.rowno {
+  flex: none;
+  min-width: 18px;
+  text-align: right;
+  font-size: 10px;
+  color: #94a3b8;
+  margin-right: 2px;
+}
+.ln-dates {
+  font-size: 11px;
+  color: #475569;
+  background: #f1f5f9;
+  border-radius: 4px;
+  padding: 1px 5px;
+  white-space: nowrap;
+}
+.ln-dates.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.popover {
+  position: fixed;
+  z-index: 1000;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(15, 23, 42, 0.25);
+  padding: 8px 10px;
+  min-width: 420px;
+  max-width: 640px;
+}
+.popover-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+}
+.dep-add {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  max-width: 560px;
+}
+.dep-add select:first-child {
+  max-width: 190px;
+}
+tr.dep-violated td {
+  background: #fee2e2;
 }

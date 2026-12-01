@@ -25,7 +25,7 @@ import {
   ymOf,
 } from './dates';
 import { computeCosts, evenSplit, expenseLinePlanned, laborLinePlanned } from './calc';
-import { applyDependencies } from './schedule';
+import { applyDependencies, computeSchedule } from './schedule';
 import { childIndex, renumber, uid } from './tree';
 
 // ---- SAP PS tablosu sütun düzeni (ekteki "PS-Tasarım.xlsx") ----
@@ -223,14 +223,14 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
 
   XLSX.utils.book_append_sheet(wb, sheetFromRows(planRows, [14, 32, 12, 14, 11, 10]), SHEET_PLAN);
 
-  const depRows: Cell[][] = [['Öncül WBS', 'Öncül task', 'Ardıl WBS', 'Ardıl task', 'Gecikme (gün)']];
+  const depRows: Cell[][] = [['Öncül WBS', 'Öncül task', 'Ardıl WBS', 'Ardıl task', 'Gecikme (gün)', 'Tür (FS/SS/FF/SF)']];
   for (const d of p.dependencies) {
     const a = p.nodes.find((n) => n.id === d.from);
     const b = p.nodes.find((n) => n.id === d.to);
     if (!a || !b) continue;
-    depRows.push([wbsCodeOf(a.parentId ?? ''), a.name, wbsCodeOf(b.parentId ?? ''), b.name, d.lag]);
+    depRows.push([wbsCodeOf(a.parentId ?? ''), a.name, wbsCodeOf(b.parentId ?? ''), b.name, d.lag, d.type ?? 'FS']);
   }
-  XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14]), SHEET_DEPS);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14, 16]), SHEET_DEPS);
 
   const ltRows: Cell[][] = [['Kod', 'Tanım', 'Saatlik ücret', 'Para birimi']];
   for (const t of p.laborTypes) ltRows.push([t.code, t.name, t.hourlyRate, t.currency]);
@@ -582,7 +582,10 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     for (const r of sheetRows(depSheet).slice(1)) {
       const a = find(str(r[0]), str(r[1]));
       const b = find(str(r[2]), str(r[3]));
-      if (a && b && a.id !== b.id) p.dependencies.push({ id: uid('d'), from: a.id, to: b.id, lag: num(r[4]) ?? 0 });
+      if (a && b && a.id !== b.id) {
+        const t = str(r[5]).toUpperCase();
+        p.dependencies.push({ id: uid('d'), from: a.id, to: b.id, type: t === 'SS' || t === 'FF' || t === 'SF' ? t : 'FS', lag: num(r[4]) ?? 0 });
+      }
     }
   }
 
@@ -593,7 +596,8 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
   }
   if (!p.nodes.some((n) => n.kind === 'wbs' && n.parentId === null)) throw new Error('Kök WBS bulunamadı.');
   const renumbered = renumber(p);
-  const result = p.autoSchedule ? applyDependencies(renumbered) : renumbered;
+  const scheduled = p.autoSchedule ? applyDependencies(renumbered) : renumbered;
+  const result = inheritTaskDates(scheduled);
 
   // Uyarılar: plan tutarı ile aylık dağılım toplamı uyuşmuyorsa
   const cost = computeCosts(result);
@@ -608,6 +612,18 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     }
   }
   return { project: result, warnings };
+}
+
+/** Aylık değerleri eşit dağılan ve task'ın tüm ay aralığını kaplayan satırlar task tarihlerini izler. */
+function inheritTaskDates(p: Project): Project {
+  const sched = computeSchedule(p);
+  const follows = (l: { ownerId: string; distribution: Distribution }) => {
+    const d = l.distribution;
+    const sp = sched.get(l.ownerId);
+    return d.mode === 'even' && !!sp && d.start === ymOf(sp.start) && d.end === ymOf(sp.end);
+  };
+  const fix = <T extends { ownerId: string; distribution: Distribution }>(ls: T[]): T[] => ls.map((l) => (follows(l) ? { ...l, distribution: { mode: 'task' } as Distribution } : l));
+  return { ...p, laborLines: fix(p.laborLines), expenseLines: fix(p.expenseLines) };
 }
 
 function monthsOfDistribution(d: Distribution, raw: Record<YearMonth, number>): YearMonth[] {

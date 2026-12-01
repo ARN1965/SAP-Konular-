@@ -1,4 +1,4 @@
-import type { Dependency, ExpenseLine, LaborLine, PlanNode, Project, TaskNode, WbsNode } from '../types';
+import type { Dependency, DependencyType, ExpenseLine, LaborLine, PlanNode, Project, TaskNode, WbsNode } from '../types';
 import { addDays, endDate, normalizeStart } from './dates';
 
 let counter = 0;
@@ -242,11 +242,32 @@ export function wouldCreateCycle(deps: Dependency[], from: string, to: string): 
   return false;
 }
 
-export function addDependency(p: Project, from: string, to: string, lag = 0): Project {
+export function addDependency(p: Project, from: string, to: string, lag = 0, type: DependencyType = 'FS'): Project {
   const a = getNode(p, from);
   const b = getNode(p, to);
   if (!a || !b || a.kind !== 'task' || b.kind !== 'task') return p;
   if (p.dependencies.some((d) => d.from === from && d.to === to)) return p;
   if (wouldCreateCycle(p.dependencies, from, to)) return p;
-  return { ...p, dependencies: [...p.dependencies, { id: uid('d'), from, to, lag }] };
+  return { ...p, dependencies: [...p.dependencies, { id: uid('d'), from, to, type, lag }] };
+}
+
+export function updateDependency(p: Project, id: string, patch: Partial<Pick<Dependency, 'type' | 'lag'>>): Project {
+  return { ...p, dependencies: p.dependencies.map((d) => (d.id === id ? { ...d, ...patch } : d)) };
+}
+
+export function removeDependency(p: Project, id: string): Project {
+  return { ...p, dependencies: p.dependencies.filter((d) => d.id !== id) };
+}
+
+/** Plan satırı numaraları (1'den başlar; "Öncül" sütunu bu numaralarla yazılır). */
+export function nodeNumbers(p: Project): Map<string, number> {
+  const m = new Map<string, number>();
+  flatten(p, true).forEach((r, i) => m.set(r.node.id, i + 1));
+  return m;
+}
+
+/** Bağımlılığın kısa gösterimi: "12FS+2" (12 = öncül satır no). */
+export function depShort(d: Dependency, no: number): string {
+  const lag = d.lag ? (d.lag > 0 ? `+${d.lag}` : `${d.lag}`) : '';
+  return `${no}${d.type}${lag}`;
 }
