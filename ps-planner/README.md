@@ -64,7 +64,7 @@ Gecikme negatif olursa (örn. -2) öne alma (lead) demektir. **Bağımlılıklar
 
 Üç yerden kurulur/düzenlenir (hepsi aynı veriyi yazar):
 - **Gantt'ta görsel:** task barının üzerine gelince iki uçta daire çıkar — **sağ daire** bitişten (FS/FF), **sol daire** başlangıçtan (SS/SF) bağlar. Daireyi başka bir barın **sol yarısına** (hedef başlangıç) ya da **sağ yarısına** (hedef bitiş) sürükleyip bırakın; tür kaynak ucu + hedef yarısından belirlenir, hedef bar bırakılacak uçta vurgulanır. Okun üzerine tıklayınca açılan pencerede **türü ve gecikmeyi değiştirebilir veya silebilirsiniz**. Ok uçları türe göre doğru kenarlara bağlanır.
-- **Plan tablosu → Öncül sütunu:** hücreye tıklayın (örn. `3FS; 7SS+2`; sayı satır numarasıdır), açılan pencerede öncül task, tür ve gecikme seçip ekleyin.
+- **Plan tablosu → Öncül sütunu:** hücreye tıklayın (örn. `3FS; 7SS+2`; sayı satır numarasıdır), açılan pencerede mevcut öncüllerin tür/gecikmesini düzenleyin; yeni öncül için **Öncül task seç…**, tür ve gecikmeyi belirleyip **Ekle**'ye basın (seçim yapılmadan Ekle pasiftir). **Tamam**, Esc veya dışarı tıklama pencereyi kapatır; pencere ekrana sığacak şekilde konumlanır ve kaydırılabilir.
 - **Detay paneli → Bağımlılıklar:** öncül listesi (tür/gecikme/sil) ve **Ardıl task'lar** listesi.
 
 **Döngü koruması:** döngü oluşturacak ya da aynı iki task arasında zaten bağımlılık olan bağlantı reddedilir ve uyarı gösterilir.
