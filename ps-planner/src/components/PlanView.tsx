@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import {
   addTask,
@@ -23,14 +23,43 @@ import { endDate, workdaysBetween, normalizeStart } from '../lib/dates';
 import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { Gantt, HEAD_H, ROW_H, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
+import { clamp, trackDrag, usePref } from './resize';
 
 type DropPos = 'before' | 'after' | 'inside';
+
+type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct';
+const DEFAULT_COLS: Record<ColKey, number> = { name: 300, type: 76, start: 118, dur: 68, end: 118, pct: 52 };
+const MIN_COL: Record<ColKey, number> = { name: 120, type: 50, start: 90, dur: 44, end: 90, pct: 36 };
 
 export function PlanView() {
   const s = useStore();
   const { project, cost, selectedId, select, update } = s;
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
+  const [cols, setCols] = usePref<Record<ColKey, number>>('plan-cols', DEFAULT_COLS);
+  const [detailH, setDetailH] = usePref<number | null>('plan-detail-h', null);
+  const planRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const leftW = cols.name + cols.type + cols.start + cols.dur + cols.end + cols.pct;
+
+  const resizeCol = (k: ColKey, e: React.PointerEvent) => {
+    const start = cols[k];
+    trackDrag(e, (dx) => setCols({ ...cols, [k]: clamp(Math.round(start + dx), MIN_COL[k], 900) }));
+  };
+  const resizeDetail = (e: React.PointerEvent) => {
+    const start = detailRef.current?.offsetHeight ?? 300;
+    const max = Math.max(90, (planRef.current?.clientHeight ?? 600) - 150);
+    trackDrag(e, (_, dy) => setDetailH(clamp(Math.round(start - dy), 90, max)));
+  };
+  const colStyle = (k: ColKey) => ({ width: cols[k] });
+  const rz = (k: ColKey) => (
+    <span
+      className="col-rz"
+      title="Sütun genişliğini sürükleyerek değiştirin (çift tıklayın: varsayılan)"
+      onPointerDown={(e) => resizeCol(k, e)}
+      onDoubleClick={() => setCols({ ...cols, [k]: DEFAULT_COLS[k] })}
+    />
+  );
   const [dragId, setDragId] = useState<string | null>(null);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
   const rows = useMemo(() => flatten(project), [project]);
@@ -85,7 +114,7 @@ export function PlanView() {
   };
 
   return (
-    <div className="plan">
+    <div className={`plan ${s.focus ? 'focus' : ''}`} ref={planRef}>
       <div className="toolbar">
         <Btn onClick={doAddWbs} title="Seçili WBS'in altına yeni WBS elemanı ekler">
           + WBS
@@ -128,20 +157,57 @@ export function PlanView() {
             </Btn>
           ))}
         </div>
-        <Btn active={showDetail} onClick={() => setShowDetail(!showDetail)}>
+        <Btn active={showDetail} onClick={() => setShowDetail(!showDetail)} title="Alttaki detay panelini gösterir/gizler">
           Detay paneli
+        </Btn>
+        {s.focus && (
+          <>
+            <Btn onClick={s.undo} disabled={!s.canUndo} title="Geri al (Ctrl+Z)">
+              ↶
+            </Btn>
+            <Btn onClick={s.redo} disabled={!s.canRedo} title="Yinele (Ctrl+Y)">
+              ↷
+            </Btn>
+          </>
+        )}
+        <Btn active={s.focus} onClick={() => s.setFocus(!s.focus)} title="Üst başlığı ve sekmeleri gizleyip planı tüm ekrana yayar (Esc ile çıkılır)">
+          {s.focus ? '⤡ Tam ekrandan çık (Esc)' : '⤢ Tam ekran'}
         </Btn>
       </div>
       <div className="split">
         <div className="plan-inner">
-          <div className="plan-left">
+          <div className="plan-left" style={{ width: leftW + 2 }}>
+            <div
+              className="h-split"
+              title="Tablo genişliğini sürükleyerek değiştirin (çift tıklayın: varsayılan sütun genişlikleri)"
+              onPointerDown={(e) => resizeCol('name', e)}
+              onDoubleClick={() => setCols(DEFAULT_COLS)}
+            />
             <div className="p-head" style={{ height: HEAD_H }}>
-              <div className="c-name">WBS / Task</div>
-              <div className="c-type">Tip</div>
-              <div className="c-date">Başlangıç</div>
-              <div className="c-dur">Süre (gün)</div>
-              <div className="c-date">Bitiş</div>
-              <div className="c-pct">%</div>
+              <div className="c-name" style={colStyle('name')}>
+                WBS / Task
+                {rz('name')}
+              </div>
+              <div className="c-type" style={colStyle('type')}>
+                Tip
+                {rz('type')}
+              </div>
+              <div className="c-date" style={colStyle('start')}>
+                Başlangıç
+                {rz('start')}
+              </div>
+              <div className="c-dur" style={colStyle('dur')}>
+                Süre (gün)
+                {rz('dur')}
+              </div>
+              <div className="c-date" style={colStyle('end')}>
+                Bitiş
+                {rz('end')}
+              </div>
+              <div className="c-pct" style={colStyle('pct')}>
+                %
+                {rz('pct')}
+              </div>
             </div>
             {rows.map((r) => {
               const n = r.node;
@@ -167,7 +233,7 @@ export function PlanView() {
                     onDrop(r);
                   }}
                 >
-                  <div className="c-name" style={{ paddingLeft: 4 + r.depth * 16 }}>
+                  <div className="c-name" style={{ ...colStyle('name'), paddingLeft: 4 + r.depth * 16 }}>
                     <span
                       className="grab"
                       draggable={n.parentId !== null}
@@ -202,7 +268,7 @@ export function PlanView() {
                     )}
                     <TextCell className="nm" value={n.name} onCommit={(v) => update((p) => updateNode(p, n.id, { name: v }))} />
                   </div>
-                  <div className="c-type">
+                  <div className="c-type" style={colStyle('type')}>
                     {n.kind === 'task' ? (
                       <SelectCell
                         value={n.taskType}
@@ -216,21 +282,21 @@ export function PlanView() {
                       <span className="muted">WBS</span>
                     )}
                   </div>
-                  <div className="c-date">
+                  <div className="c-date" style={colStyle('start')}>
                     {n.kind === 'task' ? (
                       <DateCell value={n.start} onCommit={(v) => update((p) => updateNode(p, n.id, { start: normalizeStart(v, p.calendar) }))} />
                     ) : (
                       <span className="ro">{sp?.start ?? ''}</span>
                     )}
                   </div>
-                  <div className="c-dur">
+                  <div className="c-dur" style={colStyle('dur')}>
                     {n.kind === 'task' ? (
                       <NumCell value={n.durationDays} decimals={0} min={1} onCommit={(v) => update((p) => updateNode(p, n.id, { durationDays: Math.max(1, Math.round(v)) }))} />
                     ) : (
                       <span className="ro">{sp ? workdaysBetween(sp.start, sp.end, project.calendar) : ''}</span>
                     )}
                   </div>
-                  <div className="c-date">
+                  <div className="c-date" style={colStyle('end')}>
                     {n.kind === 'task' ? (
                       <DateCell
                         value={sp?.end ?? endDate(n.start, n.durationDays, project.calendar)}
@@ -240,7 +306,7 @@ export function PlanView() {
                       <span className="ro">{sp?.end ?? ''}</span>
                     )}
                   </div>
-                  <div className="c-pct">
+                  <div className="c-pct" style={colStyle('pct')}>
                     {n.kind === 'task' ? (
                       <NumCell value={n.progress} decimals={0} min={0} max={100} onCommit={(v) => update((p) => updateNode(p, n.id, { progress: Math.round(v) }))} />
                     ) : (
@@ -255,9 +321,12 @@ export function PlanView() {
         </div>
       </div>
       {showDetail && (
-        <div className="detail-wrap">
-          <DetailPanel />
-        </div>
+        <>
+          <div className="v-split" title="Yüksekliği sürükleyerek değiştirin (çift tıklayın: varsayılan)" onPointerDown={resizeDetail} onDoubleClick={() => setDetailH(null)} />
+          <div className="detail-wrap" ref={detailRef} style={detailH ? { height: detailH } : undefined}>
+            <DetailPanel />
+          </div>
+        </>
       )}
     </div>
   );

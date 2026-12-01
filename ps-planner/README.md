@@ -25,6 +25,14 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 
 Geri al / Yinele düğmeleri üst çubuktadır. Her değişiklik otomatik kaydedilir.
 
+## Ekranı büyütme / yeniden boyutlandırma
+Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek ayarlanabilir. Ayarlar tarayıcıda saklanır; **çift tıklama** ilgili ayarı varsayılana döndürür.
+- **Yatay ayırıcı (WBS ↔ Gantt):** tablonun sağ kenarındaki çubuğu sürükleyin.
+- **Sütun genişlikleri:** başlıktaki sütun sınırlarını sürükleyin (sınıra çift tıklayınca o sütun sıfırlanır).
+- **Dikey ayırıcı (plan ↔ detay paneli):** aradaki çubuğu yukarı/aşağı sürükleyin; plan alanını büyütmek için detayı küçültün veya **Detay paneli** düğmesiyle tamamen gizleyin.
+- **⤢ Tam ekran:** başlığı ve sekmeleri gizleyip planı tüm pencereye yayar; **Esc** veya aynı düğme ile çıkılır (tam ekranda ↶/↷ geri al/yinele düğmeleri araç çubuğundadır).
+- Araç çubuğu dar pencerede alt satıra sarılır. Kaynak yükü ve PS tablosu bölümlerinde tablo alanı sağ alt köşesinden dikey olarak büyütülebilir.
+
 ## Excel düzeni
 
 Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:

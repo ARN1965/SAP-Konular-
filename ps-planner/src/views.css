@@ -34,6 +34,7 @@
 }
 .load-wrap {
   overflow: auto;
+  resize: vertical;
   max-width: 100%;
   border: 1px solid var(--line);
   background: #fff;

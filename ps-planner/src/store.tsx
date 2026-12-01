@@ -57,6 +57,9 @@ interface Store {
   canRedo: boolean;
   tab: Tab;
   setTab: (t: Tab) => void;
+  /** Plan sekmesinde üst başlık ve sekmeleri gizleyip tüm alanı plana verir. */
+  focus: boolean;
+  setFocus: (v: boolean) => void;
   toast: string | null;
   notify: (msg: string) => void;
   savedAt: number | null;
@@ -78,6 +81,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [, force] = useState(0);
   const [selectedId, select] = useState<string | null>(null);
   const [tab, setTab] = useState<Tab>('plan');
+  const [focus, setFocus] = useState(false);
   const [toast, setToast] = useState<string | null>(
     init.current.fromSample
       ? `Örnek proje (PS-Tasarım.xlsx) yüklendi.${init.current.warnings ? ` Kaynak dosyada ${init.current.warnings} satırın aylık dağılımı plan tutarıyla tutmuyor (fark "Maliyet özeti"nde görünür).` : ''} Kendi projeniz için "Dosya" sekmesinden "Boş proje oluştur" seçin.`
@@ -198,6 +202,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     canRedo: futureRef.current.length > 0,
     tab,
     setTab,
+    focus,
+    setFocus,
     toast,
     notify,
     savedAt,

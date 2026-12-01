@@ -24,7 +24,7 @@ export function PsTableView() {
       <p className="lead">
         Excel'e aktaracağınız SAP PS düzeninin önizlemesidir (WBS | Tanımı | Malzeme Tanımı | Taks Tipi | Task Süre | … | aylık sütunlar). Düzenleme için Plan sekmesini kullanın; bu tablo otomatik güncellenir.
       </p>
-      <div className="load-wrap" style={{ maxHeight: 'calc(100vh - 220px)' }}>
+      <div className="load-wrap" style={{ height: 'calc(100vh - 220px)', minHeight: 220 }}>
         <table className="grid pstable">
           <thead>
             <tr>

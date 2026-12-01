@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Btn } from './components/ui';
 import { useStore, type Tab } from './store';
 import { PlanView } from './components/PlanView';
@@ -18,30 +19,45 @@ const TABS: { id: Tab; label: string }[] = [
 
 export function App() {
   const s = useStore();
+  const focus = s.focus && s.tab === 'plan';
+  const { setFocus } = s;
+  useEffect(() => {
+    if (!focus) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (e.key === 'Escape' && tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'TEXTAREA' && !document.querySelector('.modal')) setFocus(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [focus, setFocus]);
   const saved = s.savedAt ? new Date(s.savedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : null;
   return (
     <div className="app">
-      <div className="topbar">
-        <span className="brand">PS Planlayıcı</span>
-        <span className="proj" title={s.project.name}>
-          {s.project.code} · {s.project.name}
-        </span>
-        <span className="spacer" />
-        <span className="saved">{saved ? `Otomatik kaydedildi ${saved}` : ''}</span>
-        <Btn onClick={s.undo} disabled={!s.canUndo} title="Geri al (Ctrl+Z)">
-          ↶ Geri al
-        </Btn>
-        <Btn onClick={s.redo} disabled={!s.canRedo} title="Yinele (Ctrl+Y)">
-          ↷ Yinele
-        </Btn>
-      </div>
-      <div className="tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t.id} role="tab" className={`tab ${s.tab === t.id ? 'active' : ''}`} onClick={() => s.setTab(t.id)}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      {!focus && (
+        <>
+          <div className="topbar">
+            <span className="brand">PS Planlayıcı</span>
+            <span className="proj" title={s.project.name}>
+              {s.project.code} · {s.project.name}
+            </span>
+            <span className="spacer" />
+            <span className="saved">{saved ? `Otomatik kaydedildi ${saved}` : ''}</span>
+            <Btn onClick={s.undo} disabled={!s.canUndo} title="Geri al (Ctrl+Z)">
+              ↶ Geri al
+            </Btn>
+            <Btn onClick={s.redo} disabled={!s.canRedo} title="Yinele (Ctrl+Y)">
+              ↷ Yinele
+            </Btn>
+          </div>
+          <div className="tabs" role="tablist">
+            {TABS.map((t) => (
+              <button key={t.id} role="tab" className={`tab ${s.tab === t.id ? 'active' : ''}`} onClick={() => s.setTab(t.id)}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       <div className="main">
         {s.tab === 'plan' && <PlanView />}
         {s.tab === 'kaynak' && <ResourcesView />}
