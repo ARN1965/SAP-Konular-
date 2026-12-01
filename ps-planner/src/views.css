@@ -121,6 +121,71 @@ table.exptable td.act input[type='checkbox'] {
 table.exptable td.act {
   min-width: 140px;
 }
+table.tstable td.ts-first,
+table.tstable th.ts-first {
+  min-width: 260px;
+  max-width: 320px;
+  z-index: 3;
+  background: #fff;
+}
+table.tstable th.ts-first {
+  background: #eef2f7;
+}
+table.tstable .ts-name {
+  display: inline-block;
+  max-width: 210px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+table.tstable td.ts-c {
+  min-width: 44px;
+  padding: 1px;
+}
+table.tstable td.ts-c input.cell {
+  padding: 2px 3px;
+  min-width: 36px;
+}
+table.tstable th.ts-day {
+  min-width: 44px;
+  text-align: center;
+  user-select: none;
+}
+table.tstable .ts-wk,
+.legend.ts-wk {
+  background: #eef0f4 !important;
+}
+table.tstable .ts-hol,
+.legend.ts-hol {
+  background: #fde8e8 !important;
+}
+table.tstable td.ts-out,
+.legend.ts-out {
+  background: #fff1cc !important;
+  box-shadow: inset 0 0 0 1px #e0a800;
+}
+table.tstable td.ts-high,
+.legend.ts-high {
+  background: #ffe9b8 !important;
+  color: var(--warn);
+}
+table.tstable td.ts-over,
+.legend.ts-over {
+  background: #f9c9c6 !important;
+  color: var(--danger);
+  font-weight: 700;
+}
+table.tstable td.ts-sum {
+  font-weight: 600;
+}
+.badge.ts-off {
+  background: #fff1cc;
+  color: var(--warn);
+}
+.badge.ts-locked {
+  background: #e3f4ea;
+  color: var(--ok);
+}
 svg.spark rect {
   fill: var(--accent, #2f6fd6);
 }

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useStore } from '../store';
-import { flatten, rootNode } from '../lib/tree';
+import { flatten, rootNode, ancestorIds } from '../lib/tree';
+import { actualBase, actualMonthBase, computeActuals, OVERRUN_RATIO, overrun } from '../lib/timesheet';
 import { bucketMonthlyBase, monthTotalsByCurrency, nodeTotals, nodeTotalsByCurrency } from '../lib/calc';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
@@ -25,6 +26,29 @@ export function CostView() {
   const monthExp = months.map((m) => bucketMonthlyBase(project, cost.nodes.get(root.id)?.expense ?? { planned: {}, monthly: {} }, m));
   const maxMonth = Math.max(1, ...months.map((_, i) => monthLabor[i] + monthExp[i]));
   const diff = rootTot.monthly - rootTot.planned;
+
+  const actuals = useMemo(() => computeActuals(project), [project]);
+  const plannedHours = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of project.laborLines)
+      for (const id of [l.ownerId, ...ancestorIds(project, l.ownerId)]) m.set(id, (m.get(id) ?? 0) + l.workHours);
+    return m;
+  }, [project]);
+  const tsMonths = useMemo(() => {
+    const s = new Set<string>(months);
+    const rn = actuals.nodes.get(root.id);
+    for (const cm of Object.values(rn?.monthlyCost ?? {})) Object.keys(cm).forEach((m) => s.add(m));
+    return [...s].sort();
+  }, [months, actuals, root.id]);
+  const maxTs = Math.max(
+    1,
+    ...tsMonths.map((m) =>
+      Math.max(
+        bucketMonthlyBase(project, cost.nodes.get(root.id)?.labor ?? { planned: {}, monthly: {} }, m),
+        actualMonthBase(project, actuals.nodes.get(root.id)?.monthlyCost ?? {}, m),
+      ),
+    ),
+  );
 
   const changeBase = (nb: string) =>
     update((p) => {
@@ -120,6 +144,110 @@ export function CostView() {
           })}
         </tbody>
       </table>
+
+      <h3>Planlanan vs Gerçekleşen — işçilik ({base})</h3>
+      {actuals.totalHours === 0 ? (
+        <p className="muted">Henüz timesheet kaydı yok. Personeller Timesheet sekmesine günlük saat girdikçe gerçekleşen saat ve maliyet (saat × saatlik ücret) burada plana göre karşılaştırılır.</p>
+      ) : (
+        <>
+          <p className="muted">Gerçekleşen maliyet = timesheet saati × personelin saatlik ücreti (para birimi kurla ana para birimine çevrilir). Gerçekleşen, plandan %10'dan fazla sapınca işaretlenir.</p>
+          <table className="grid">
+            <thead>
+              <tr>
+                <th>WBS</th>
+                <th>Tanım</th>
+                <th className="num">Plan saat</th>
+                <th className="num">Gerçekleşen saat</th>
+                <th className="num">Plan işçilik</th>
+                <th className="num">Gerçekleşen işçilik</th>
+                <th className="num">Fark</th>
+                <th className="num">%</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const a = actuals.nodes.get(r.node.id);
+                const planned = nodeTotals(project, cost, r.node.id).plannedLabor;
+                const act = a ? actualBase(project, a.cost) : 0;
+                const hrs = plannedHours.get(r.node.id) ?? 0;
+                const flag = overrun(act, planned) || (act > 0 && planned === 0);
+                return (
+                  <tr key={r.node.id} className={r.depth === 0 ? 'wbs-row' : ''}>
+                    <td style={{ paddingLeft: 6 + r.depth * 14 }}>{r.node.kind === 'wbs' ? r.node.code : ''}</td>
+                    <td>{r.node.name}</td>
+                    <td className="num">{fmtZ(hrs)}</td>
+                    <td className="num">{fmtZ(a?.hours)}</td>
+                    <td className="num">{fmtZ(planned)}</td>
+                    <td className="num">
+                      <b>{fmtZ(act)}</b>
+                    </td>
+                    <td className={`num ${flag ? 'warn' : ''}`}>{act || planned ? fmt(act - planned) : ''}</td>
+                    <td className="num">{planned ? `%${fmt((act / planned) * 100, 0)}` : ''}</td>
+                    <td className="warn">{flag ? '⚠ Sapma' : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <div className="chart" style={{ marginTop: 10 }} aria-label="Aylık planlanan ve gerçekleşen işçilik">
+            {tsMonths.map((m) => {
+              const pl = bucketMonthlyBase(project, cost.nodes.get(root.id)?.labor ?? { planned: {}, monthly: {} }, m);
+              const ac = actualMonthBase(project, actuals.nodes.get(root.id)?.monthlyCost ?? {}, m);
+              return (
+                <div key={m} className="bar-col" title={`${monthLabel(m)}: plan ${fmt(pl)}, gerçekleşen ${fmt(ac)}`}>
+                  <div className="bar-stack" style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2 }}>
+                    <div style={{ flex: 1, height: `${(pl / maxTs) * 100}%`, background: 'var(--labor)' }} />
+                    <div style={{ flex: 1, height: `${(ac / maxTs) * 100}%`, background: ac > pl * OVERRUN_RATIO ? 'var(--danger)' : 'var(--ok)' }} />
+                  </div>
+                  <div className="bar-lbl">{monthLabel(m).replace(' ', '\n')}</div>
+                </div>
+              );
+            })}
+          </div>
+          <p className="muted">
+            <span className="legend" style={{ background: 'var(--labor)' }} /> Planlanan <span className="legend" style={{ background: 'var(--ok)', marginLeft: 12 }} /> Gerçekleşen{' '}
+            <span className="legend" style={{ background: 'var(--danger)', marginLeft: 12 }} /> Plan %10'dan fazla aşıldı
+          </p>
+          <div className="load-wrap">
+            <table className="grid">
+              <thead>
+                <tr>
+                  <th className="sticky" style={{ minWidth: 200 }}>
+                    İşçilik ({base})
+                  </th>
+                  {tsMonths.map((m) => (
+                    <th key={m} className="num">
+                      {monthLabel(m)}
+                    </th>
+                  ))}
+                  <th className="num">Toplam</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(['Planlanan', 'Gerçekleşen'] as const).map((lbl) => {
+                  const vals = tsMonths.map((m) =>
+                    lbl === 'Planlanan'
+                      ? bucketMonthlyBase(project, cost.nodes.get(root.id)?.labor ?? { planned: {}, monthly: {} }, m)
+                      : actualMonthBase(project, actuals.nodes.get(root.id)?.monthlyCost ?? {}, m),
+                  );
+                  return (
+                    <tr key={lbl} className="sum-row">
+                      <td className="sticky">{lbl}</td>
+                      {vals.map((v, i) => (
+                        <td key={i} className="num">
+                          {fmtZ(v)}
+                        </td>
+                      ))}
+                      <td className="num">{fmtZ(vals.reduce((a, b) => a + b, 0))}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       <h3>Aylık maliyet ({base})</h3>
       <div className="chart">

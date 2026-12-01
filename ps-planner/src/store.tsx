@@ -4,6 +4,7 @@ import { applyDependencies, followTaskDates } from './lib/schedule';
 import { computeCosts, type CostResult } from './lib/calc';
 import { renumber, rootNode } from './lib/tree';
 import { loadSampleProject } from './sample/sample';
+import { normalizeTimesheet } from './lib/timesheet';
 
 const KEY = 'ps-planner:v1:project';
 const MAX_HISTORY = 100;
@@ -22,6 +23,10 @@ export function validateProject(x: unknown): Project {
     fx: { [p.baseCurrency]: 1, ...(p.fx ?? {}) },
     autoSchedule: p.autoSchedule ?? true,
     calendar: p.calendar ?? 'work5',
+    timesheet: undefined,
+    timesheetLocks: undefined,
+    holidays: undefined,
+    ...normalizeTimesheet(p),
   };
   if (!rootNode(out)) throw new Error('Projede kök WBS bulunamadı.');
   return renumber(out);
@@ -38,7 +43,7 @@ function loadInitial(): { project: Project; fromSample: boolean; warnings: numbe
   return { project: s.project, fromSample: true, warnings: s.warnings.length };
 }
 
-export type Tab = 'plan' | 'kaynak' | 'masraf' | 'maliyet' | 'pstablo' | 'dosya';
+export type Tab = 'plan' | 'kaynak' | 'masraf' | 'timesheet' | 'maliyet' | 'pstablo' | 'dosya';
 
 interface Store {
   project: Project;

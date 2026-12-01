@@ -107,6 +107,17 @@ export interface Dependency {
   lag: number; // iş günü; negatif = öne alma (lead)
 }
 
+/** Günlük timesheet kaydı: bir kaynağın bir gün bir task'a (ya da işçilik satırı olan WBS'e) harcadığı saat. */
+export interface TimesheetEntry {
+  id: string;
+  resourceId: string;
+  /** Task ya da WBS düğümü (işçilik satırının sahibi). */
+  ownerId: string;
+  date: ISODate;
+  hours: number;
+  note?: string;
+}
+
 export interface Project {
   version: 1;
   name: string;
@@ -124,6 +135,14 @@ export interface Project {
   laborLines: LaborLine[];
   expenseLines: ExpenseLine[];
   dependencies: Dependency[];
+  /** Eski dosyalarda yoktur; yoksa boş kabul edilir. */
+  timesheet?: TimesheetEntry[];
+  /** Gönderilmiş/kilitli personel-ay çiftleri: "kaynakId|YYYY-MM". */
+  timesheetLocks?: string[];
+  /** Günlük saat üst limiti (aşılınca uyarı); varsayılan 12. */
+  timesheetLimit?: number;
+  /** Resmi tatil günleri (timesheet ekranında işaretlenir). */
+  holidays?: ISODate[];
   /** Excel aylık sütun aralığı (içe aktarılan başlıklar). */
   monthRange?: { start: YearMonth; end: YearMonth };
 }

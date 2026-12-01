@@ -18,6 +18,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 | **Detay paneli** | Seçili WBS/task için kaynak ataması (Work saat), masraf satırları ve öncül task'lar. |
 | **Kaynaklar** | İşçilik türleri (P1/P2/P3…, saatlik ücret, para birimi), personel listesi, aylık/haftalık **kaynak yükü** (aşırı yükleme kırmızı). |
 | **Masraflar** | Excel gibi düzenlenebilir/yapıştırılabilir masraf tablosu: WBS/task tarihleri, miktar × birim fiyat veya tutar, eşit/ön-arka yüklü/çan/S-eğrisi/özel yüzde/elle aylık dağıtım, para birimi bazında toplamlar. Masraf çeşidi kataloğu (kod + ad). |
+| **Timesheet** | Personelin planlandığı WBS+task'lara **günlük saat girişi**; aylık kilit, yönetici özeti, SAP CATS'e uygun Excel (aşağıya bakın). |
 | **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
 | **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
 | **PS tablosu** | Excel düzeninde **tam düzenlenebilir** tablo (aşağıya bakın). |
@@ -48,6 +49,17 @@ Excel gibi çalışan düzenlenebilir bir tablodur (PS tablosuyla aynı gezinme/
 - **Özel yüzdeler:** yöntem hücresinin yanındaki düğmeyle açılan pencerede ay bazında % ağırlık girilir (toplam %100 kontrolü, "%100'e oranla", çan/S/ön/arka eğrisinden doldurma). Toplam %100 değilse satırda ⚠ görünür ve oranlanarak dağıtılır.
 - **Toplamlar:** satır toplamı ve plan tutarı farkı, para birimi bazında sütun toplamları; her satırda küçük **eğri önizlemesi**.
 - **Excel/JSON:** yöntem ve ağırlıklar JSON'da ve Excel'deki `Dağıtım` sayfasında saklanır (gidiş-dönüşte korunur). Eski dosyalardaki eşit/elle dağılımlar aynen çalışır; Excel'deki aylık değerler eğriyle uyuşmuyorsa dosyadaki değerler korunur (uyarı verilir).
+
+## Timesheet (günlük saat girişi)
+
+- **Personel girişi:** personel ve ayı seçin; satırlar o personelin plandaki işçilik satırlarının bağlı olduğu **WBS + task**'lar, sütunlar ayın günleridir (hafta sonu gri). Hücreye o gün harcanan saati yazın; Enter/Tab/ok tuşlarıyla gezinin, Excel'den çok hücreli yapıştırın. Geri al/Yinele ve otomatik kayıt çalışır.
+- **Plan dışı iş:** "Plan dışı iş" listesinden planında olmayan bir task seçip ekleyin; satır **Plan dışı** rozetiyle işaretlenir. Task tarih aralığı dışına girilen saat sarı çerçeveyle uyarılır (engellenmez).
+- **Toplamlar:** satır, gün ve ay toplamları; planlanan (Work/aylık dağılım) ile gerçekleşen, kalan saat ve % tamamlanma. Gün toplamı personelin günlük kapasitesini aşarsa sarı, **günlük limiti** (varsayılan 12 sa, ayarlanabilir) aşarsa kırmızı olur ve uyarı verilir. Gün başlığına tıklayarak o günü **resmi tatil** işaretleyebilirsiniz. Seçili hücre için not girilebilir.
+- **Gönder/Kilitle – Kilidi aç:** kilitli ay (personel bazında) salt-okunurdur; "Kilidi aç" ile yeniden düzenlenir.
+- **Yönetici özeti:** tüm personel × task için ay toplamı, planlanan/gerçekleşen saat, % ve gerçekleşen maliyet; kilit durumu.
+- **SAP CATS dışa aktarımı:** "Excel'e aktar" düz liste üretir: Personel, WBS, Task, Tarih, Saat (+ işçilik türü, not, plan dışı).
+- **Gerçekleşen maliyet** = saat × personelin saatlik ücreti (satırda ücret elle değiştirilmişse o ücret), kurlarla dönüştürülür. **Maliyet özeti**ndeki "Planlanan vs Gerçekleşen — işçilik" bölümü WBS bazında (roll-up), aylık grafik ve tabloyla sapmayı gösterir; planın %10'undan fazla sapma ⚠ ile işaretlenir.
+- **Excel/JSON:** kayıtlar projede saklanır; Excel'de `Timesheet` (personel, WBS, task, tarih, saat, işçilik türü, not, plan dışı) ve `Timesheet Ayarları` (kilitler, tatiller, günlük limit) sayfalarıyla gidiş-dönüş yapar. Timesheet'i olmayan eski dosyalar aynen açılır.
 
 ## Bağımlılıklar, satır tarihleri ve WBS tarihleri
 
@@ -89,7 +101,7 @@ Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:
 `WBS | Tanımı | Malzeme Tanımı | Taks Tipi | Task Süre | ÖB | Work | ÖB | Masraf Çeşidi | İşçilik Türü | Para Birimi | Miktar | ÖB | Birim Fiyat | aylık sütunlar…`
 
 - İşçilik satırı: **Work (saat) × saatlik ücret**; masraf satırı: **Miktar × Birim fiyat**.
-- Dışa aktarılan dosyada ayrıca `Plan` (tarih/süre/ilerleme), `Bağımlılıklar`, `İşçilik Türleri`, `Kaynaklar`, `Masraf Çeşitleri`, `Dağıtım` (eğri yöntemi/ağırlıkları) ve `Ayarlar` sayfaları bulunur; böylece dosya **tam gidiş-dönüş** yapar. SAP'tan gelen dosyada bu sayfalar yoksa task tarihleri aylık dağılımdan tahmin edilir.
+- Dışa aktarılan dosyada ayrıca `Plan` (tarih/süre/ilerleme), `Bağımlılıklar`, `İşçilik Türleri`, `Kaynaklar`, `Masraf Çeşitleri`, `Dağıtım` (eğri yöntemi/ağırlıkları), `Timesheet`, `Timesheet Ayarları` ve `Ayarlar` sayfaları bulunur; böylece dosya **tam gidiş-dönüş** yapar. SAP'tan gelen dosyada bu sayfalar yoksa task tarihleri aylık dağılımdan tahmin edilir.
 - Örnekte üç kaynak satırının (Personel3, 7, 8) aylık toplamı plan tutarıyla uyuşmuyor; uygulama aylık değerleri Excel'deki gibi korur ve uyarır (Maliyet özetinde "Fark" sütunu).
 
 ## Önemli notlar

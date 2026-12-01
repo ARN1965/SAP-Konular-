@@ -59,7 +59,7 @@ export function DataView() {
             <Btn onClick={() => xlsxRef.current?.click()}>⬆ Excel'den içe aktar…</Btn>
             <input ref={xlsxRef} type="file" accept=".xlsx,.xls" hidden onChange={(e) => (onXlsx(e.target.files?.[0]), (e.target.value = ''))} />
           </div>
-          <p className="muted">Dışa aktarılan dosyada ayrıca "Plan" (tarih/süre/ilerleme), "Bağımlılıklar", "İşçilik Türleri", "Kaynaklar", "Masraf Çeşitleri" ve "Ayarlar" sayfaları bulunur; böylece dosya tam bir gidiş-dönüş yapabilir. İçe aktarmada bu sayfalar yoksa (ör. SAP'tan gelen dosya) tarihler aylık dağılımdan tahmin edilir.</p>
+          <p className="muted">Dışa aktarılan dosyada ayrıca "Plan" (tarih/süre/ilerleme), "Bağımlılıklar", "İşçilik Türleri", "Kaynaklar", "Masraf Çeşitleri" ve "Ayarlar" sayfaları (timesheet kaydı varsa ayrıca "Timesheet" ve "Timesheet Ayarları") bulunur; böylece dosya tam bir gidiş-dönüş yapabilir. İçe aktarmada bu sayfalar yoksa (ör. SAP'tan gelen dosya) tarihler aylık dağılımdan tahmin edilir.</p>
         </div>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Proje dosyası (JSON)</h3>

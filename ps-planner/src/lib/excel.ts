@@ -9,9 +9,11 @@ import type {
   Project,
   Resource,
   TaskNode,
+  TimesheetEntry,
   WbsNode,
   YearMonth,
 } from '../types';
+import { flatRows, limitOf } from './timesheet';
 import {
   addDays,
   endDate,
@@ -121,6 +123,29 @@ function sheetFromRows(rows: Cell[][], widths: number[]): XLSX.WorkSheet {
   const ws = XLSX.utils.aoa_to_sheet(rows);
   ws['!cols'] = widths.map((wch) => ({ wch }));
   return ws;
+}
+
+export const SHEET_TS = 'Timesheet';
+const SHEET_TS_SET = 'Timesheet Ayarları';
+const TS_HEADERS = ['Personel', 'WBS', 'Task', 'Tarih', 'Saat', 'İşçilik türü', 'Not', 'Plan dışı'];
+
+/** Timesheet düz listesi (SAP CATS'e yüklemeye uygun: personel, WBS, task, tarih, saat). */
+function timesheetSheet(p: Project, filter?: { month?: YearMonth; resourceId?: string }): XLSX.WorkSheet {
+  const rows: Cell[][] = [TS_HEADERS];
+  for (const r of flatRows(p, filter)) rows.push([r.resource, r.wbs, r.task, isoToExcelSerial(r.date), r.hours, r.laborType, r.note, r.offPlan ? 'Evet' : '']);
+  const ws = sheetFromRows(rows, [24, 14, 32, 12, 8, 12, 30, 10]);
+  for (let i = 1; i < rows.length; i++) {
+    const c = ws[XLSX.utils.encode_cell({ r: i, c: 3 })];
+    if (c) c.z = 'dd.mm.yyyy';
+  }
+  return ws;
+}
+
+/** Yalnızca timesheet düz listesini içeren çalışma kitabı (CATS yükleme dosyası). */
+export function exportTimesheetXlsx(p: Project, filter?: { month?: YearMonth; resourceId?: string }): Uint8Array {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, timesheetSheet(p, filter), SHEET_TS);
+  return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer);
 }
 
 export function exportToWorkbook(p: Project): XLSX.WorkBook {
@@ -267,6 +292,18 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   ];
   for (const [c, v] of Object.entries(p.fx)) if (c !== p.baseCurrency) setRows.push([`Kur ${c}`, v]);
   XLSX.utils.book_append_sheet(wb, sheetFromRows(setRows, [22, 28]), SHEET_SET);
+  const tsSetRows: Cell[][] = [['Ayar', 'Değer 1', 'Değer 2']];
+  for (const k of p.timesheetLocks ?? []) {
+    const [rid, ym] = k.split('|');
+    const res = p.resources.find((r) => r.id === rid);
+    if (res) tsSetRows.push(['Kilit', res.name, ym]);
+  }
+  for (const h of p.holidays ?? []) tsSetRows.push(['Tatil', isoToExcelSerial(h), '']);
+  tsSetRows.push(['Günlük limit', limitOf(p), '']);
+  if (flatRows(p).length || tsSetRows.length > 2 || p.timesheetLimit !== undefined) {
+    XLSX.utils.book_append_sheet(wb, timesheetSheet(p), SHEET_TS);
+    XLSX.utils.book_append_sheet(wb, sheetFromRows(tsSetRows, [16, 24, 12]), SHEET_TS_SET);
+  }
   return wb;
 }
 
@@ -638,6 +675,55 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
         p.dependencies.push({ id: uid('d'), from: a.id, to: b.id, type: t === 'SS' || t === 'FF' || t === 'SF' ? t : 'FS', lag: num(r[4]) ?? 0 });
       }
     }
+  }
+
+  // Timesheet (varsa)
+  const tsSheet = findSheet(wb, SHEET_TS);
+  if (tsSheet) {
+    const entries: TimesheetEntry[] = [];
+    const seen = new Set<string>();
+    let skipped = 0;
+    for (const r of sheetRows(tsSheet).slice(1)) {
+      const name = str(r[0]);
+      if (!name) continue;
+      const res = p.resources.find((x) => x.name === name);
+      const code = str(r[1]);
+      const taskName = str(r[2]);
+      const owner = taskName
+        ? p.nodes.find((n) => n.kind === 'task' && n.name === taskName && wbsCode(n.parentId) === code)
+        : p.nodes.find((n) => n.kind === 'wbs' && n.code === code);
+      const date = parseDateCell(r[3]);
+      const hours = num(r[4]);
+      if (!res || !owner || !date || hours === undefined || hours <= 0) {
+        skipped++;
+        continue;
+      }
+      const key = `${res.id}|${owner.id}|${date}`;
+      if (seen.has(key)) {
+        const ex = entries.find((e) => `${e.resourceId}|${e.ownerId}|${e.date}` === key)!;
+        ex.hours += hours;
+        continue;
+      }
+      seen.add(key);
+      const e: TimesheetEntry = { id: uid('ts'), resourceId: res.id, ownerId: owner.id, date, hours };
+      if (str(r[6])) e.note = str(r[6]);
+      entries.push(e);
+    }
+    p.timesheet = entries;
+    if (skipped) warnings.push(`Timesheet sayfasında ${skipped} satır (bilinmeyen personel/WBS/task, tarih veya saat) atlandı.`);
+    const tsSet = findSheet(wb, SHEET_TS_SET);
+    if (tsSet)
+      for (const r of sheetRows(tsSet).slice(1)) {
+        const k = trKey(r[0]);
+        if (k === 'kilit') {
+          const res = p.resources.find((x) => x.name === str(r[1]));
+          const ym = parseMonthCell(r[2]);
+          if (res && ym) p.timesheetLocks = [...(p.timesheetLocks ?? []), `${res.id}|${ym}`];
+        } else if (k === 'tatil') {
+          const d = parseDateCell(r[1]);
+          if (d) p.holidays = [...(p.holidays ?? []), d];
+        } else if (k === 'gunluk limit' && num(r[1]) !== undefined) p.timesheetLimit = num(r[1]);
+      }
   }
 
   // Başlangıç = en erken task

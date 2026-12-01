@@ -4,6 +4,7 @@ import { useStore, type Tab } from './store';
 import { PlanView } from './components/PlanView';
 import { ResourcesView } from './components/ResourcesView';
 import { ExpensesView } from './components/ExpensesView';
+import { TimesheetView } from './components/TimesheetView';
 import { CostView } from './components/CostView';
 import { PsTableView } from './components/PsTableView';
 import { DataView } from './components/DataView';
@@ -12,6 +13,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'plan', label: 'Plan (WBS + Gantt)' },
   { id: 'kaynak', label: 'Kaynaklar' },
   { id: 'masraf', label: 'Masraflar' },
+  { id: 'timesheet', label: 'Timesheet' },
   { id: 'maliyet', label: 'Maliyet özeti' },
   { id: 'pstablo', label: 'PS tablosu' },
   { id: 'dosya', label: 'Dosya / Excel' },
@@ -62,6 +64,7 @@ export function App() {
         {s.tab === 'plan' && <PlanView />}
         {s.tab === 'kaynak' && <ResourcesView />}
         {s.tab === 'masraf' && <ExpensesView />}
+        {s.tab === 'timesheet' && <TimesheetView />}
         {s.tab === 'maliyet' && <CostView />}
         {s.tab === 'pstablo' && <PsTableView />}
         {s.tab === 'dosya' && <DataView />}
