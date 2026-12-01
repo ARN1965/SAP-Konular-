@@ -22,7 +22,7 @@ export function parseNum(s: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-export function TextCell(props: { value: string; onCommit: (v: string) => void; placeholder?: string; className?: string; title?: string; disabled?: boolean }) {
+export function TextCell(props: { value: string; onCommit: (v: string) => void; placeholder?: string; className?: string; title?: string; disabled?: boolean; list?: string }) {
   const [v, setV] = useState(props.value);
   const focused = useRef(false);
   useEffect(() => {
@@ -35,6 +35,7 @@ export function TextCell(props: { value: string; onCommit: (v: string) => void; 
       title={props.title}
       disabled={props.disabled}
       placeholder={props.placeholder}
+      list={props.list}
       onFocus={() => (focused.current = true)}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => {

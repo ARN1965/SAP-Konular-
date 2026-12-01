@@ -142,6 +142,78 @@
   font-weight: 400;
   font-size: 12px;
 }
+.p-row.line {
+  background: #fbfcfe;
+  font-weight: 400;
+  font-size: 12.5px;
+}
+.p-row.line.sel {
+  background: var(--accent-soft);
+}
+.p-row.line .c-name > .cell,
+.p-row.line .c-name > select.cell {
+  flex: 1 1 0;
+  min-width: 40px;
+}
+.p-row.line .c-name .nm {
+  flex: 1 1 0;
+}
+.p-row.line .c-name .code-in {
+  flex: none;
+  width: 96px;
+}
+.p-row.line .c-name .code-in .cell {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.ln-ico {
+  flex: none;
+  font-size: 12px;
+}
+.c-rest {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+}
+.c-rest > * {
+  flex: none;
+}
+.lf {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.lf i {
+  font-style: normal;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.lf .cell {
+  min-width: 0;
+  flex: 1 1 0;
+  text-align: right;
+}
+.lf.ovr .cell {
+  background: #fff7e0;
+  border-color: #e8c76a;
+}
+.lf-unit .cell {
+  width: 100%;
+}
+.amt {
+  flex: 1 1 auto !important;
+  min-width: 60px;
+  text-align: right;
+  color: #334155;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.g-row.line {
+  background: #fbfcfe;
+}
 .grab {
   cursor: grab;
   color: #aab6c4;

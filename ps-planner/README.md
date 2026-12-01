@@ -20,10 +20,22 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 | **Masraflar** | Masraf çeşidi (kod + ad), masraf satırları: miktar × birim fiyat, ölçü birimi, para birimi. |
 | **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
 | **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
-| **PS tablosu** | Excel'e aktarılacak düzenin önizlemesi. |
+| **PS tablosu** | Excel düzeninde **tam düzenlenebilir** tablo (aşağıya bakın). |
 | **Dosya / Excel** | Excel'e aktar / Excel'den içe aktar, **proje JSON** kaydet/aç, boş proje, örnek projeyi yükle, proje ayarları. |
 
 Geri al / Yinele düğmeleri üst çubuktadır. Her değişiklik otomatik kaydedilir.
+
+## Manuel satır ekleme ve düzenleme
+Tek veri modeli vardır: aşağıdaki ekranların hepsi aynı veriyi düzenler; değişiklik Plan, Gantt, Kaynaklar, Masraflar, Maliyet özeti ve Excel çıktısına anında yansır.
+
+- **Plan sekmesi:** bir task veya WBS seçip **+ Personel satırı** (kaynak, Work saat; ücret kaynaktan gelir, satırda değiştirilebilir) ya da **+ Masraf satırı** (masraf çeşidi, tanım, miktar, ÖB, birim fiyat, para birimi, aylık dağılım) ekleyin. Satırlar task'ın altında girintili görünür (▾/▸ ile aç/kapat, **Alt satırlar** düğmesiyle tümünü gizle), hücrede düzenlenir, ↑/↓ ile veya sürükleyerek taşınır, silinir.
+- **PS tablosu sekmesi:** tüm hücreler (Tanımı, Malzeme Tanımı, Taks Tipi, Task Süre, Work, Masraf Çeşidi, İşçilik Türü, Para Birimi, Miktar, ÖB, Birim Fiyat ve aylık sütunlar) doğrudan düzenlenir. **+ WBS**, **+ İşçilik task'ı**, **+ Masraf task'ı**, **+ Personel satırı**, **+ Masraf satırı** düğmeleri yeni satırı **seçili satırın altına** ekler; satır başındaki ▲ ▼ 🗑 ile taşınır/silinir; **+ Önceki ay / + Ay ekle** ile aylık sütun eklenir.
+  - **Gezinme:** Enter / Shift+Enter aşağı/yukarı, Tab / Shift+Tab sağa/sola, ok tuşları (metin hücresinde imleç uçtayken yatay) ile Excel gibi dolaşın.
+  - **Excel'den yapıştırma:** Excel'de blok seçip kopyalayın, tabloda başlangıç hücresine tıklayıp Ctrl+V yapın; çok satır/sütunlu blok tek adımda yazılır (Ctrl+Z ile tek seferde geri alınır). Sayılar `1.500,50` ve `1,500.50` biçimlerinde okunur; kaynak adı, işçilik türü kodu, para birimi gibi metinler eşleştirilir; düzenlenemeyen (sabit) hücreler atlanır.
+  - Aylık hücreyi elle girmek satırın dağıtımını "elle girilen"e çevirir; plan tutarıyla fark varsa ⚠ görünür.
+  - Notlar: Task tipi sadece task satırında, GÜN/Saat ölçü birimleri sabittir. İşçilik Türü kaynağa bağlıdır: değiştirirseniz o personelin tüm satırları etkilenir. WBS kodunu elle yazarsanız sabitlenir, boşaltırsanız otomatik olur.
+  - Ctrl+Z / Ctrl+Y hücre dışındayken (veya hücrede yazı yazmadıysanız) üst çubuktaki Geri al/Yinele ile aynı çalışır.
+- **Detay paneli** (Plan sekmesi) ve **Masraflar** sekmesi de masraf satırı ekleme/düzenleme sunar.
 
 ## Ekranı büyütme / yeniden boyutlandırma
 Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek ayarlanabilir. Ayarlar tarayıcıda saklanır; **çift tıklama** ilgili ayarı varsayılana döndürür.

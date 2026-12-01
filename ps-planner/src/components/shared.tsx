@@ -3,6 +3,7 @@ import type { Distribution, ExpenseLine, LaborLine, Project } from '../types';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
 import { getNode } from '../lib/tree';
+import { effectiveRate } from '../lib/calc';
 import { useStore } from '../store';
 import { DistributionEditor } from './DistributionEditor';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
@@ -22,7 +23,7 @@ export function nodePath(p: Project, id: string): string {
   return `${par && par.kind === 'wbs' ? par.code : ''} › ${n.name}`;
 }
 
-export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor' | 'expense'; title: string }) {
+export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor' | 'expense'; title: string; compact?: boolean }) {
   const { cost, update } = useStore();
   const [open, setOpen] = useState(false);
   const lc = cost.lines.get(props.line.id);
@@ -36,9 +37,12 @@ export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor'
     );
   return (
     <>
-      <button className={`link ${off ? 'warn' : ''}`} onClick={() => setOpen(true)} title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : 'Aylara dağıtımı düzenle'}>
-        {off ? '⚠ ' : ''}
-        {distLabel(props.line.distribution, Object.keys(lc.monthly).length)}
+      <button
+        className={`link ${off ? 'warn' : ''}`}
+        onClick={() => setOpen(true)}
+        title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : `Aylara dağıtımı düzenle — ${distLabel(props.line.distribution, Object.keys(lc.monthly).length)}`}
+      >
+        {props.compact ? (off ? '⚠' : '📅') : `${off ? '⚠ ' : ''}${distLabel(props.line.distribution, Object.keys(lc.monthly).length)}`}
       </button>
       {open && (
         <DistributionEditor
@@ -76,8 +80,17 @@ export function LaborLineRow({ line }: { line: LaborLine }) {
       <td style={{ width: 90 }}>
         <NumCell value={line.workHours} min={0} onCommit={(v) => set({ workHours: v })} />
       </td>
-      <td className="num">
-        {fmt(lc?.rate)} {lc?.currency}
+      <td className="num" style={{ width: 130 }}>
+        <NumCell
+          value={lc?.rate ?? 0}
+          min={0}
+          title={line.rateOverride !== undefined ? 'Bu satıra özel ücret' : 'Kaynaktan gelen saatlik ücret; değiştirirseniz yalnız bu satır için geçerli olur'}
+          onCommit={(v) => {
+            const base = effectiveRate(project, res).rate;
+            set({ rateOverride: v === base ? undefined : v });
+          }}
+        />
+        <small className="muted">{lc?.currency}</small>
       </td>
       <td className="num">
         {fmt(lc?.planned)} {lc?.currency}

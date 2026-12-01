@@ -94,3 +94,23 @@ table.pstable th {
   white-space: nowrap;
   height: 24px;
 }
+table.pstable td {
+  padding: 1px 2px;
+}
+table.pstable td.muted {
+  padding: 1px 6px;
+}
+table.pstable td.act {
+  white-space: nowrap;
+  min-width: 112px;
+}
+table.pstable td.act .btn {
+  padding: 0 5px;
+  min-width: 0;
+}
+table.pstable tr.line-row td {
+  background: #fbfcfe;
+}
+table.pstable tr.sel td {
+  background: var(--accent-soft);
+}

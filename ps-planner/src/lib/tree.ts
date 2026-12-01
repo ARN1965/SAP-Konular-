@@ -112,10 +112,11 @@ export function addWbs(p: Project, parentId: string, name = 'Yeni WBS elemanı')
   return { project: expandChain(project, parentId), id: node.id };
 }
 
-function expandChain(p: Project, id: string): Project {
+/** Düğümü ve üstlerini açar (Plan tablosunda görünür olması için). */
+export function expandChain(p: Project, id: string): Project {
   const open = new Set([id, ...ancestorIds(p, id)]);
-  if (!p.nodes.some((n) => n.kind === 'wbs' && n.collapsed && open.has(n.id))) return p;
-  return { ...p, nodes: p.nodes.map((n) => (n.kind === 'wbs' && n.collapsed && open.has(n.id) ? { ...n, collapsed: false } : n)) };
+  if (!p.nodes.some((n) => n.collapsed && open.has(n.id))) return p;
+  return { ...p, nodes: p.nodes.map((n) => (n.collapsed && open.has(n.id) ? { ...n, collapsed: false } : n)) };
 }
 
 export function addTask(

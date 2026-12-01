@@ -7,7 +7,6 @@ import {
   canOutdent,
   childIndex,
   deleteNode,
-  flatten,
   getNode,
   indent,
   moveDown,
@@ -17,12 +16,14 @@ import {
   resetCodes,
   rootNode,
   updateNode,
-  type Row,
 } from '../lib/tree';
 import { endDate, workdaysBetween, normalizeStart } from '../lib/dates';
+import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, moveLine, moveLineTo, type LineKind } from '../lib/lines';
+import { nodeRows, planRows, type PlanRow } from '../lib/planRows';
 import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { Gantt, HEAD_H, ROW_H, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
+import { ExpenseCells, LaborCells } from './PlanLineRow';
 import { clamp, trackDrag, usePref } from './resize';
 
 type DropPos = 'before' | 'after' | 'inside';
@@ -33,9 +34,10 @@ const MIN_COL: Record<ColKey, number> = { name: 120, type: 50, start: 90, dur: 4
 
 export function PlanView() {
   const s = useStore();
-  const { project, cost, selectedId, select, update } = s;
+  const { project, cost, selectedId, selectedLineId, select, selectLine, update, notify } = s;
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
+  const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
   const [cols, setCols] = usePref<Record<ColKey, number>>('plan-cols', DEFAULT_COLS);
   const [detailH, setDetailH] = usePref<number | null>('plan-detail-h', null);
   const planRef = useRef<HTMLDivElement>(null);
@@ -61,13 +63,43 @@ export function PlanView() {
     />
   );
   const [dragId, setDragId] = useState<string | null>(null);
+  const [dragLine, setDragLine] = useState<{ kind: LineKind; id: string } | null>(null);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
-  const rows = useMemo(() => flatten(project), [project]);
+  const rows = useMemo(() => planRows(project, showLines), [project, showLines]);
   const range = useMemo(() => computeRange(rows, cost.schedule, zoom), [rows, cost.schedule, zoom]);
   const root = rootNode(project)!;
   const sel = getNode(project, selectedId);
+  const selLine = useMemo(() => {
+    if (!selectedLineId) return null;
+    const l = project.laborLines.find((x) => x.id === selectedLineId);
+    if (l) return { kind: 'labor' as LineKind, id: l.id };
+    const e = project.expenseLines.find((x) => x.id === selectedLineId);
+    return e ? { kind: 'expense' as LineKind, id: e.id } : null;
+  }, [project, selectedLineId]);
+  const lineCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of project.laborLines) m.set(l.ownerId, (m.get(l.ownerId) ?? 0) + 1);
+    for (const l of project.expenseLines) m.set(l.ownerId, (m.get(l.ownerId) ?? 0) + 1);
+    return m;
+  }, [project.laborLines, project.expenseLines]);
 
   const wbsTarget = (): string => (sel ? (sel.kind === 'wbs' ? sel.id : sel.parentId ?? root.id) : root.id);
+
+  const doAddLine = (kind: LineKind) => {
+    if (!sel) return;
+    let id: string | null = null;
+    if (kind === 'labor' && project.resources.length === 0) {
+      notify('Önce "Kaynaklar" sekmesinden en az bir personel ekleyin.');
+      return;
+    }
+    update((p) => {
+      const r = kind === 'labor' ? addLaborLine(p, sel.id) : addExpenseLine(p, sel.id);
+      if (!r) return p;
+      id = r.id;
+      return r.project;
+    });
+    if (id) selectLine(id, sel.id);
+  };
 
   const doAddWbs = () => {
     let id = '';
@@ -88,18 +120,36 @@ export function PlanView() {
     select(id);
   };
   const doDelete = () => {
+    if (selLine) {
+      update((p) => deleteLine(p, selLine.kind, selLine.id));
+      if (selectedId) select(selectedId);
+      return;
+    }
     if (!sel || sel.parentId === null) return;
     if (window.confirm(`"${sel.name}" ve altındaki her şey (task, işçilik/masraf satırları, bağımlılıklar) silinsin mi?`)) {
       update((p) => deleteNode(p, sel.id));
       select(null);
     }
   };
+  const move = (dir: -1 | 1) => {
+    if (selLine) update((p) => moveLine(p, selLine.kind, selLine.id, dir));
+    else if (sel) update((p) => (dir < 0 ? moveUp(p, sel.id) : moveDown(p, sel.id)));
+  };
+  const canMove = (dir: -1 | 1) => (selLine ? canMoveLine(project, selLine.kind, selLine.id, dir) : !!sel);
   const allCollapsed = project.nodes.filter((n) => n.kind === 'wbs' && n.parentId !== null).every((n) => n.kind === 'wbs' && n.collapsed);
   const toggleAll = () =>
     update((p) => ({ ...p, nodes: p.nodes.map((n) => (n.kind === 'wbs' && n.parentId !== null ? { ...n, collapsed: !allCollapsed } : n)) }));
 
-  const onDrop = (target: Row) => {
-    if (!dragId || !drop) return;
+  const onDrop = (target: PlanRow) => {
+    if (dragLine && drop) {
+      const owner = target.type === 'node' ? target.node.id : target.ownerId;
+      const before = target.type === dragLine.kind ? target.key : null;
+      update((p) => moveLineTo(p, dragLine.kind, dragLine.id, owner, before));
+      setDragLine(null);
+      setDrop(null);
+      return;
+    }
+    if (!dragId || !drop || target.type !== 'node') return;
     const t = target.node;
     const idx = childIndex(project);
     update((p) => {
@@ -113,8 +163,67 @@ export function PlanView() {
     setDrop(null);
   };
 
+  const renderLine = (r: Exclude<PlanRow, { type: 'node' }>) => {
+    const isSel = selectedLineId === r.line.id;
+    const dz = drop?.id === r.line.id ? drop.pos : null;
+    const grab = (
+      <span
+        className="grab"
+        draggable
+        title="Sürükleyerek başka bir task/WBS'e ya da başka sıraya taşıyın"
+        onDragStart={(e) => {
+          setDragLine({ kind: r.type, id: r.line.id });
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', r.line.id);
+        }}
+        onDragEnd={() => {
+          setDragLine(null);
+          setDrop(null);
+        }}
+      >
+        ⋮⋮
+      </span>
+    );
+    const common = {
+      depth: r.depth,
+      nameW: cols.name,
+      restW: leftW - cols.name,
+      grab,
+      onDelete: () => {
+        update((p) => deleteLine(p, r.type, r.line.id));
+        select(r.ownerId);
+      },
+    };
+    return (
+      <div
+        key={r.key}
+        className={`p-row line ${r.type} ${isSel ? 'sel' : ''} ${dz ? 'drop-before' : ''} ${dragLine?.id === r.line.id ? 'dragging' : ''}`}
+        style={{ height: ROW_H }}
+        onMouseDown={() => selectLine(r.line.id, r.ownerId)}
+        onDragOver={(e) => {
+          if (!dragLine || dragLine.id === r.line.id) return;
+          e.preventDefault();
+          if (drop?.id !== r.line.id) setDrop({ id: r.line.id, pos: 'before' });
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          onDrop(r);
+        }}
+      >
+        {r.type === 'labor' ? <LaborCells line={r.line} {...common} /> : <ExpenseCells line={r.line} {...common} />}
+      </div>
+    );
+  };
+
   return (
     <div className={`plan ${s.focus ? 'focus' : ''}`} ref={planRef}>
+      <datalist id="exp-codes">
+        {project.expenseTypes.map((t) => (
+          <option key={t.id} value={t.code}>
+            {t.name}
+          </option>
+        ))}
+      </datalist>
       <div className="toolbar">
         <Btn onClick={doAddWbs} title="Seçili WBS'in altına yeni WBS elemanı ekler">
           + WBS
@@ -125,23 +234,32 @@ export function PlanView() {
         <Btn onClick={() => doAddTask('expense')} title="Seçili WBS'in altına masraf task'ı ekler">
           + Masraf task'ı
         </Btn>
-        <Btn onClick={doDelete} kind="danger" disabled={!sel || sel.parentId === null}>
+        <Btn onClick={() => doAddLine('labor')} disabled={!sel} title="Seçili task/WBS'in altına personel (işçilik) satırı ekler">
+          + Personel satırı
+        </Btn>
+        <Btn onClick={() => doAddLine('expense')} disabled={!sel} title="Seçili task/WBS'in altına masraf satırı ekler">
+          + Masraf satırı
+        </Btn>
+        <Btn onClick={doDelete} kind="danger" disabled={!selLine && (!sel || sel.parentId === null)} title={selLine ? 'Seçili satırı sil' : 'Seçili WBS/task\'ı sil'}>
           Sil
         </Btn>
         <span className="sep" />
-        <Btn onClick={() => sel && update((p) => moveUp(p, sel.id))} disabled={!sel} title="Yukarı taşı">
+        <Btn onClick={() => move(-1)} disabled={!canMove(-1)} title="Yukarı taşı">
           ↑
         </Btn>
-        <Btn onClick={() => sel && update((p) => moveDown(p, sel.id))} disabled={!sel} title="Aşağı taşı">
+        <Btn onClick={() => move(1)} disabled={!canMove(1)} title="Aşağı taşı">
           ↓
         </Btn>
-        <Btn onClick={() => sel && update((p) => outdent(p, sel.id))} disabled={!sel || !canOutdent(project, sel.id)} title="Bir üst seviyeye al">
+        <Btn onClick={() => sel && update((p) => outdent(p, sel.id))} disabled={!sel || !!selLine || !canOutdent(project, sel.id)} title="Bir üst seviyeye al">
           ⇤
         </Btn>
-        <Btn onClick={() => sel && update((p) => indent(p, sel.id))} disabled={!sel || !canIndent(project, sel.id)} title="Bir önceki WBS'in altına al">
+        <Btn onClick={() => sel && update((p) => indent(p, sel.id))} disabled={!sel || !!selLine || !canIndent(project, sel.id)} title="Bir önceki WBS'in altına al">
           ⇥
         </Btn>
         <Btn onClick={toggleAll}>{allCollapsed ? 'Tümünü aç' : 'Tümünü kapat'}</Btn>
+        <Btn active={showLines} onClick={() => setShowLines(!showLines)} title="Task'ların altındaki personel ve masraf satırlarını gösterir/gizler">
+          Alt satırlar
+        </Btn>
         <Btn onClick={() => update((p) => resetCodes(p))} title="Elle girilen WBS kodlarını otomatik numaraya (1.1, 1.2…) çevirir">
           Kodları otomatik yap
         </Btn>
@@ -210,9 +328,10 @@ export function PlanView() {
               </div>
             </div>
             {rows.map((r) => {
+              if (r.type !== 'node') return renderLine(r);
               const n = r.node;
               const sp = cost.schedule.get(n.id);
-              const isSel = selectedId === n.id;
+              const isSel = selectedId === n.id && !selLine;
               const dz = drop?.id === n.id ? drop.pos : null;
               return (
                 <div
@@ -221,6 +340,11 @@ export function PlanView() {
                   style={{ height: ROW_H }}
                   onMouseDown={() => select(n.id)}
                   onDragOver={(e) => {
+                    if (dragLine) {
+                      e.preventDefault();
+                      if (drop?.id !== n.id || drop.pos !== 'inside') setDrop({ id: n.id, pos: 'inside' });
+                      return;
+                    }
                     if (!dragId || dragId === n.id) return;
                     e.preventDefault();
                     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -250,7 +374,7 @@ export function PlanView() {
                     >
                       ⋮⋮
                     </span>
-                    {n.kind === 'wbs' ? (
+                    {n.kind === 'wbs' || lineCount.has(n.id) ? (
                       <button className="tgl" onClick={() => update((p) => updateNode(p, n.id, { collapsed: !n.collapsed }))} title={n.collapsed ? 'Aç' : 'Kapat'}>
                         {n.collapsed ? '▸' : '▾'}
                       </button>

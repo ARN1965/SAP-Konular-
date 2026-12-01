@@ -2,7 +2,8 @@ import { useRef, useState } from 'react';
 import type { TaskNode } from '../types';
 import { useStore } from '../store';
 import { addDays, fromDayNum, isWorkday, monthShort, normalizeStart, todayISO, toDayNum, workdaysBetween } from '../lib/dates';
-import { addDependency, type Row } from '../lib/tree';
+import { addDependency } from '../lib/tree';
+import type { PlanRow } from '../lib/planRows';
 
 export type Zoom = 'day' | 'week' | 'month';
 export const ROW_H = 30;
@@ -24,10 +25,11 @@ interface Drag {
   began: boolean;
 }
 
-export function computeRange(rows: Row[], schedule: Map<string, { start: string; end: string }>, zoom: Zoom): Range {
+export function computeRange(rows: PlanRow[], schedule: Map<string, { start: string; end: string }>, zoom: Zoom): Range {
   let min = Infinity;
   let max = -Infinity;
   for (const r of rows) {
+    if (r.type !== 'node') continue;
     const s = schedule.get(r.node.id);
     if (!s) continue;
     min = Math.min(min, toDayNum(s.start));
@@ -74,8 +76,8 @@ function headerCells(range: Range, zoom: Zoom, ppd: number) {
   return { top, bottom };
 }
 
-export function Gantt(props: { rows: Row[]; zoom: Zoom; range: Range }) {
-  const { project, cost, selectedId, select, begin, live, update } = useStore();
+export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
+  const { project, cost, selectedId, selectedLineId, select, selectLine, begin, live, update } = useStore();
   const { rows, zoom, range } = props;
   const ppd = PX_PER_DAY[zoom];
   const width = range.days * ppd;
@@ -84,7 +86,7 @@ export function Gantt(props: { rows: Row[]; zoom: Zoom; range: Range }) {
   const bodyRef = useRef<HTMLDivElement>(null);
   const hdr = headerCells(range, zoom, ppd);
   const x = (iso: string) => (toDayNum(iso) - range.t0) * ppd;
-  const rowIndex = new Map(rows.map((r, i) => [r.node.id, i]));
+  const rowIndex = new Map(rows.flatMap((r, i) => (r.type === 'node' ? [[r.node.id, i] as [string, number]] : [])));
   const today = todayISO();
 
   const startDrag = (e: React.MouseEvent, t: TaskNode, mode: Drag['mode']) => {
@@ -190,9 +192,13 @@ export function Gantt(props: { rows: Row[]; zoom: Zoom; range: Range }) {
         {gridLines.map((c, i) => (
           <div key={i} className={zoom === 'day' ? 'g-weekend' : 'g-vline'} style={{ left: c.left, width: zoom === 'day' ? c.width : 1 }} />
         ))}
-        {rows.map((r, i) => (
-          <div key={r.node.id} className={`g-row ${selectedId === r.node.id ? 'sel' : ''}`} style={{ top: barY(i), height: ROW_H }} onMouseDown={() => select(r.node.id)} />
-        ))}
+        {rows.map((r, i) =>
+          r.type === 'node' ? (
+            <div key={r.key} className={`g-row ${selectedId === r.node.id && !selectedLineId ? 'sel' : ''}`} style={{ top: barY(i), height: ROW_H }} onMouseDown={() => select(r.node.id)} />
+          ) : (
+            <div key={r.key} className={`g-row line ${selectedLineId === r.line.id ? 'sel' : ''}`} style={{ top: barY(i), height: ROW_H }} onMouseDown={() => selectLine(r.line.id, r.ownerId)} />
+          ),
+        )}
         {toDayNum(today) >= range.t0 && toDayNum(today) < range.t0 + range.days && <div className="g-today" style={{ left: x(today) + ppd / 2 }} title={`Bugün: ${today}`} />}
         <svg className="g-deps" width={width} height={rows.length * ROW_H}>
           <defs>
@@ -210,6 +216,7 @@ export function Gantt(props: { rows: Row[]; zoom: Zoom; range: Range }) {
           })()}
         </svg>
         {rows.map((r, i) => {
+          if (r.type !== 'node') return null;
           const sp = cost.schedule.get(r.node.id);
           if (!sp) return null;
           const left = x(sp.start);

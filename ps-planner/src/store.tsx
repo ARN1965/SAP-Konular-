@@ -45,6 +45,9 @@ interface Store {
   cost: CostResult;
   selectedId: string | null;
   select: (id: string | null) => void;
+  /** Plan tablosunda seçili işçilik/masraf satırı (seçilince üst düğüm de seçilir). */
+  selectedLineId: string | null;
+  selectLine: (lineId: string, ownerId: string) => void;
   /** Geçmişe kaydederek projeyi değiştirir (geri al/yinele için). */
   update: (fn: (p: Project) => Project) => void;
   /** Sürükleme gibi sürekli değişimlerde: geçmişe yalnız `begin` ile bir kez yazılır. */
@@ -79,7 +82,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const pastRef = useRef<Project[]>([]);
   const futureRef = useRef<Project[]>([]);
   const [, force] = useState(0);
-  const [selectedId, select] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedLineId, setSelectedLineId] = useState<string | null>(null);
+  const select = useCallback((id: string | null) => {
+    setSelectedId(id);
+    setSelectedLineId(null);
+  }, []);
+  const selectLine = useCallback((lineId: string, ownerId: string) => {
+    setSelectedId(ownerId);
+    setSelectedLineId(lineId);
+  }, []);
   const [tab, setTab] = useState<Tab>('plan');
   const [focus, setFocus] = useState(false);
   const [toast, setToast] = useState<string | null>(
@@ -192,6 +204,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     cost,
     selectedId,
     select,
+    selectedLineId,
+    selectLine,
     update,
     begin,
     live,

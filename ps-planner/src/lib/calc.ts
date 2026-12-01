@@ -76,8 +76,9 @@ export function distributeLine(p: Project, d: Distribution, ownerId: string, pla
 
 export function laborLinePlanned(p: Project, l: LaborLine): { planned: number; currency: Currency; rate: number } {
   const r = p.resources.find((x) => x.id === l.resourceId);
-  const { rate, currency } = effectiveRate(p, r);
-  return { planned: l.workHours * rate, currency, rate };
+  const base = effectiveRate(p, r);
+  const rate = l.rateOverride ?? base.rate;
+  return { planned: l.workHours * rate, currency: base.currency, rate };
 }
 
 export function expenseLinePlanned(l: ExpenseLine): number {

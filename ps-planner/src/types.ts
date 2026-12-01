@@ -54,6 +54,8 @@ export interface TaskNode extends NodeBase {
   start: ISODate;
   durationDays: number;
   progress: number; // 0..100
+  /** Plan tablosunda task'ın altındaki işçilik/masraf satırlarını gizler. */
+  collapsed?: boolean;
 }
 
 export type PlanNode = WbsNode | TaskNode;
@@ -63,6 +65,8 @@ export interface LaborLine {
   ownerId: string; // task ya da WBS
   resourceId: string;
   workHours: number;
+  /** Doluysa kaynağın/işçilik türünün saatlik ücreti yerine bu satırda bu ücret kullanılır. */
+  rateOverride?: number;
   /** Excel'deki "Task Süre" (içe aktarılan, bilgi amaçlı). */
   sapDuration?: number;
   distribution: Distribution;
