@@ -1,0 +1,631 @@
+import * as XLSX from 'xlsx';
+import type {
+  Distribution,
+  ExpenseLine,
+  ExpenseType,
+  LaborLine,
+  LaborType,
+  Project,
+  Resource,
+  TaskNode,
+  WbsNode,
+  YearMonth,
+} from '../types';
+import {
+  addDays,
+  endDate,
+  excelSerialToISO,
+  firstOfMonth,
+  isoToExcelSerial,
+  lastOfMonth,
+  monthsBetween,
+  normalizeStart,
+  workdaysBetween,
+  ymIndex,
+  ymOf,
+} from './dates';
+import { computeCosts, evenSplit, expenseLinePlanned, laborLinePlanned } from './calc';
+import { applyDependencies } from './schedule';
+import { childIndex, renumber, uid } from './tree';
+
+// ---- SAP PS tablosu sütun düzeni (ekteki "PS-Tasarım.xlsx") ----
+export const PS_HEADERS = [
+  'WBS',
+  'Tanımı',
+  'Malzeme Tanımı',
+  'Taks Tipi',
+  'Task Süre',
+  'ÖB',
+  'Work',
+  'ÖB',
+  'Masraf Çeşidi',
+  'İşçilik Türü',
+  'Para Birimi',
+  'Miktar',
+  'ÖB',
+  'Birim Fiyat',
+];
+const FIRST_MONTH_COL = PS_HEADERS.length; // O sütunu
+const C = { wbs: 0, name: 1, mat: 2, type: 3, dur: 4, durUnit: 5, work: 6, workUnit: 7, expType: 8, laborType: 9, cur: 10, qty: 11, unit: 12, price: 13 };
+
+export const SHEET_MAIN = 'PS Tasarım';
+const SHEET_PLAN = 'Plan';
+const SHEET_DEPS = 'Bağımlılıklar';
+const SHEET_RES = 'Kaynaklar';
+const SHEET_LT = 'İşçilik Türleri';
+const SHEET_ET = 'Masraf Çeşitleri';
+const SHEET_SET = 'Ayarlar';
+
+type Cell = string | number | null | undefined;
+
+const trKey = (s: unknown) =>
+  String(s ?? '')
+    .trim()
+    .toLocaleLowerCase('tr')
+    .replace(/ı/g, 'i')
+    .replace(/ş/g, 's')
+    .replace(/ç/g, 'c')
+    .replace(/ö/g, 'o')
+    .replace(/ü/g, 'u')
+    .replace(/ğ/g, 'g');
+
+function str(v: Cell): string {
+  return v === null || v === undefined ? '' : String(v).trim();
+}
+function num(v: Cell): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined;
+  const s = str(v);
+  if (!s) return undefined;
+  const n = Number(s.replace(/\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.'));
+  return Number.isFinite(n) ? n : undefined;
+}
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+const TR_MONTHS: Record<string, number> = { oca: 1, sub: 2, mar: 3, nis: 4, may: 5, haz: 6, tem: 7, agu: 8, eyl: 9, eki: 10, kas: 11, ara: 12 };
+
+/** Excel hücresinden 'YYYY-MM' (ay) çıkarır. */
+export function parseMonthCell(v: Cell): YearMonth | undefined {
+  if (v === null || v === undefined || v === '') return undefined;
+  if (typeof v === 'number') return v > 20000 && v < 80000 ? ymOf(excelSerialToISO(v)) : undefined;
+  const s = String(v).trim();
+  let m = /^(\d{4})-(\d{1,2})(?:-\d{1,2})?$/.exec(s);
+  if (m) return `${m[1]}-${m[2].padStart(2, '0')}`;
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}`;
+  m = /^(\d{1,2})[./](\d{4})$/.exec(s);
+  if (m) return `${m[2]}-${m[1].padStart(2, '0')}`;
+  m = /^([A-Za-zÇĞİÖŞÜçğıöşü]{3})\D*(\d{2,4})$/.exec(s);
+  if (m) {
+    const mo = TR_MONTHS[trKey(m[1])];
+    if (mo) return `${m[2].length === 2 ? 2000 + Number(m[2]) : m[2]}-${String(mo).padStart(2, '0')}`;
+  }
+  return undefined;
+}
+
+function parseDateCell(v: Cell): string | undefined {
+  if (typeof v === 'number') return v > 20000 && v < 80000 ? excelSerialToISO(v) : undefined;
+  const s = str(v);
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s);
+  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+  return undefined;
+}
+
+// ======================= DIŞA AKTARIM =======================
+
+function sheetFromRows(rows: Cell[][], widths: number[]): XLSX.WorkSheet {
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws['!cols'] = widths.map((wch) => ({ wch }));
+  return ws;
+}
+
+export function exportToWorkbook(p: Project): XLSX.WorkBook {
+  const cost = computeCosts(p);
+  const idx = childIndex(p);
+  const months = cost.months;
+  const header: Cell[] = [...PS_HEADERS];
+  const rows: Cell[][] = [header];
+  const planKeys = new Map<string, string>(); // node id -> anahtar
+  const keyCount = new Map<string, number>();
+  const wbsCodeOf = (id: string) => {
+    const n = p.nodes.find((x) => x.id === id);
+    return n && n.kind === 'wbs' ? n.code : '';
+  };
+  const planKey = (wbsCode: string, name: string) => {
+    const base = `${wbsCode}|${name}`;
+    const c = (keyCount.get(base) ?? 0) + 1;
+    keyCount.set(base, c);
+    return c === 1 ? base : `${base}#${c}`;
+  };
+
+  const monthCells = (lineId: string): Cell[] => {
+    const lc = cost.lines.get(lineId);
+    return months.map((m) => {
+      const v = lc?.monthly[m];
+      return v ? round2(v) : null;
+    });
+  };
+  const blank = (): Cell[] => new Array(FIRST_MONTH_COL).fill(null);
+
+  const writeLines = (ownerId: string) => {
+    for (const l of p.laborLines.filter((x) => x.ownerId === ownerId)) {
+      const r = p.resources.find((x) => x.id === l.resourceId);
+      const lt = p.laborTypes.find((x) => x.id === r?.laborTypeId);
+      const lc = cost.lines.get(l.id);
+      const row = blank();
+      row[C.name] = r?.name ?? '(kaynak yok)';
+      row[C.type] = 'İşçilik';
+      if (l.sapDuration !== undefined) {
+        row[C.dur] = l.sapDuration;
+        row[C.durUnit] = 'GÜN';
+      }
+      row[C.work] = l.workHours;
+      row[C.workUnit] = 'Saat';
+      row[C.laborType] = lt?.code ?? '';
+      row[C.cur] = lt?.currency ?? p.baseCurrency;
+      row[C.unit] = 'Saat';
+      row[C.price] = lc?.rate ?? 0;
+      rows.push([...row, ...monthCells(l.id)]);
+    }
+    for (const l of p.expenseLines.filter((x) => x.ownerId === ownerId)) {
+      const row = blank();
+      row[C.name] = l.name;
+      row[C.mat] = l.materialDesc || null;
+      row[C.type] = 'Masraf';
+      if (l.qtyInTaskCol) {
+        row[C.dur] = l.quantity;
+        row[C.durUnit] = l.unit;
+      } else row[C.qty] = l.quantity;
+      row[C.expType] = l.expenseCode;
+      row[C.cur] = l.currency;
+      row[C.unit] = l.unit;
+      row[C.price] = l.unitPrice;
+      rows.push([...row, ...monthCells(l.id)]);
+    }
+  };
+
+  const planRows: Cell[][] = [['WBS kodu', 'Task adı', 'Başlangıç', 'Süre (iş günü)', 'İlerleme %', 'Task tipi']];
+  const walk = (parentId: string | null) => {
+    for (const n of idx.get(parentId) ?? []) {
+      if (n.kind === 'wbs') {
+        const row = blank();
+        row[C.wbs] = n.code;
+        row[C.name] = n.name;
+        rows.push([...row, ...months.map(() => null)]);
+        writeLines(n.id);
+        walk(n.id);
+      } else {
+        const row = blank();
+        row[C.name] = n.name;
+        row[C.type] = n.taskType === 'expense' ? 'Masraf' : 'İşçilik';
+        row[C.dur] = n.durationDays;
+        row[C.durUnit] = 'GÜN';
+        rows.push([...row, ...months.map(() => null)]);
+        writeLines(n.id);
+        const wc = wbsCodeOf(n.parentId ?? '');
+        const key = planKey(wc, n.name);
+        planKeys.set(n.id, key);
+        planRows.push([wc, n.name, n.start, n.durationDays, n.progress, n.taskType === 'expense' ? 'Masraf' : 'İşçilik']);
+      }
+    }
+  };
+  walk(null);
+
+  const ws = sheetFromRows(rows, [20, 32, 18, 12, 10, 8, 8, 8, 16, 11, 11, 9, 8, 11, ...months.map(() => 11)]);
+  months.forEach((m, i) => {
+    const addr = XLSX.utils.encode_cell({ r: 0, c: FIRST_MONTH_COL + i });
+    ws[addr] = { t: 'n', v: isoToExcelSerial(firstOfMonth(m)), z: 'mmm-yy' };
+  });
+
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, SHEET_MAIN);
+
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(planRows, [14, 32, 12, 14, 11, 10]), SHEET_PLAN);
+
+  const depRows: Cell[][] = [['Öncül WBS', 'Öncül task', 'Ardıl WBS', 'Ardıl task', 'Gecikme (gün)']];
+  for (const d of p.dependencies) {
+    const a = p.nodes.find((n) => n.id === d.from);
+    const b = p.nodes.find((n) => n.id === d.to);
+    if (!a || !b) continue;
+    depRows.push([wbsCodeOf(a.parentId ?? ''), a.name, wbsCodeOf(b.parentId ?? ''), b.name, d.lag]);
+  }
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14]), SHEET_DEPS);
+
+  const ltRows: Cell[][] = [['Kod', 'Tanım', 'Saatlik ücret', 'Para birimi']];
+  for (const t of p.laborTypes) ltRows.push([t.code, t.name, t.hourlyRate, t.currency]);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(ltRows, [10, 28, 14, 12]), SHEET_LT);
+
+  const resRows: Cell[][] = [['Ad', 'İşçilik türü', 'Ücret (özel)', 'Günlük kapasite (saat)']];
+  for (const r of p.resources) resRows.push([r.name, p.laborTypes.find((t) => t.id === r.laborTypeId)?.code ?? '', r.rateOverride ?? null, r.hoursPerDay]);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(resRows, [26, 14, 14, 22]), SHEET_RES);
+
+  const etRows: Cell[][] = [['Masraf çeşidi', 'Ad']];
+  for (const t of p.expenseTypes) etRows.push([t.code, t.name]);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(etRows, [18, 36]), SHEET_ET);
+
+  const setRows: Cell[][] = [
+    ['Ayar', 'Değer'],
+    ['Proje adı', p.name],
+    ['Proje kodu', p.code],
+    ['Başlangıç tarihi', p.startDate],
+    ['Takvim', p.calendar === 'work5' ? 'İş günü' : 'Takvim günü'],
+    ['Ana para birimi', p.baseCurrency],
+    ['Otomatik zamanlama', p.autoSchedule ? 'Evet' : 'Hayır'],
+  ];
+  for (const [c, v] of Object.entries(p.fx)) if (c !== p.baseCurrency) setRows.push([`Kur ${c}`, v]);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(setRows, [22, 28]), SHEET_SET);
+  return wb;
+}
+
+export function exportToXlsx(p: Project): Uint8Array {
+  const out = XLSX.write(exportToWorkbook(p), { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
+  return new Uint8Array(out);
+}
+
+// ======================= İÇE AKTARIM =======================
+
+export interface ImportResult {
+  project: Project;
+  warnings: string[];
+}
+
+function sheetRows(ws: XLSX.WorkSheet): Cell[][] {
+  return XLSX.utils.sheet_to_json<Cell[]>(ws, { header: 1, raw: true, defval: null, blankrows: false });
+}
+
+function findSheet(wb: XLSX.WorkBook, name: string): XLSX.WorkSheet | undefined {
+  const key = trKey(name);
+  const found = wb.SheetNames.find((n) => trKey(n) === key);
+  return found ? wb.Sheets[found] : undefined;
+}
+
+export function emptyProject(name = 'Yeni proje', code = '1000'): Project {
+  const rootId = uid('w');
+  return {
+    version: 1,
+    name,
+    code,
+    startDate: normalizeStart(new Date().toISOString().slice(0, 10), 'work5'),
+    calendar: 'work5',
+    baseCurrency: 'TRY',
+    fx: { TRY: 1, USD: 35, EUR: 38 },
+    autoSchedule: true,
+    laborTypes: [],
+    resources: [],
+    expenseTypes: [],
+    nodes: [{ id: rootId, kind: 'wbs', parentId: null, name, code, codeManual: true }],
+    laborLines: [],
+    expenseLines: [],
+    dependencies: [],
+  };
+}
+
+export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = 'İçe aktarılan proje'): ImportResult {
+  const wb = XLSX.read(data, { type: 'array' });
+  const main =
+    wb.SheetNames.map((n) => wb.Sheets[n]).find((ws) => trKey(sheetRows(ws)[0]?.[0]) === 'wbs') ?? undefined;
+  if (!main) throw new Error('Excel dosyasında "WBS" başlıklı SAP PS tablosu bulunamadı (A1 hücresi "WBS" olmalı).');
+  const rows = sheetRows(main);
+  const warnings: string[] = [];
+
+  // Ay sütunları
+  const monthCols: { col: number; ym: YearMonth }[] = [];
+  (rows[0] ?? []).forEach((h, i) => {
+    if (i >= FIRST_MONTH_COL) {
+      const ym = parseMonthCell(h);
+      if (ym) monthCols.push({ col: i, ym });
+    }
+  });
+
+  const p: Project = emptyProject(fallbackName, '');
+  p.nodes = [];
+  p.fx = { TRY: 1 };
+  const laborTypes = new Map<string, LaborType>();
+  const resources = new Map<string, Resource>();
+  const expenseTypes = new Map<string, ExpenseType>();
+  const rawMonthly = new Map<string, Record<YearMonth, number>>();
+  const wbsStack: WbsNode[] = [];
+  let root: WbsNode | undefined;
+  let curWbs: WbsNode | undefined;
+  let curTask: TaskNode | undefined;
+  const taskDur = new Map<string, number>();
+
+  const ensureLaborType = (code: string, cur: string, rate: number): LaborType => {
+    const c = code || 'P0';
+    let lt = laborTypes.get(`${c}|${cur}`);
+    if (!lt) {
+      const dupCode = [...laborTypes.values()].some((x) => x.code === c);
+      lt = { id: uid('lt'), code: dupCode ? `${c} (${cur})` : c, name: `İşçilik türü ${c}`, hourlyRate: rate, currency: cur };
+      laborTypes.set(`${c}|${cur}`, lt);
+    }
+    return lt;
+  };
+
+  rows.slice(1).forEach((row, ri) => {
+    const A = str(row[C.wbs]);
+    const B = str(row[C.name]);
+    if (!A && !B && row.slice(2).every((v) => v === null || v === undefined || v === '')) return;
+    const monthly: Record<YearMonth, number> = {};
+    for (const mc of monthCols) {
+      const v = num(row[mc.col]);
+      if (v) monthly[mc.ym] = (monthly[mc.ym] ?? 0) + v;
+    }
+    const type = trKey(row[C.type]);
+
+    if (A) {
+      const node: WbsNode = { id: uid('w'), kind: 'wbs', parentId: null, name: B || A, code: A, codeManual: true };
+      if (!root) {
+        root = node;
+        p.code = A;
+        p.name = node.name;
+      } else {
+        while (wbsStack.length && !(A.startsWith(wbsStack[wbsStack.length - 1].code + '.') && wbsStack[wbsStack.length - 1].id !== root.id)) wbsStack.pop();
+        node.parentId = wbsStack.length ? wbsStack[wbsStack.length - 1].id : root.id;
+      }
+      p.nodes.push(node);
+      wbsStack.push(node);
+      curWbs = node;
+      curTask = undefined;
+      return;
+    }
+    if (!root || !curWbs) {
+      warnings.push(`Satır ${ri + 2}: WBS satırından önce geldiği için atlandı.`);
+      return;
+    }
+    const owner = curTask ?? curWbs;
+    const work = num(row[C.work]);
+    const price = num(row[C.price]);
+    const laborCode = str(row[C.laborType]);
+    const cur = str(row[C.cur]).toUpperCase();
+    const hasLaborData = work !== undefined || laborCode !== '';
+    const hasExpenseData = str(row[C.expType]) !== '' || price !== undefined || cur !== '' || num(row[C.qty]) !== undefined;
+    // "Taks Tipi" boş bırakılmış satırlarda (örn. malzeme satırları) türü sütunlardaki verilerden çıkar.
+    const isLabor = type === 'iscilik' ? hasLaborData || price !== undefined : type === '' && hasLaborData;
+    const isExpense = type === 'masraf' ? hasExpenseData : type === '' && !hasLaborData && hasExpenseData;
+
+    if (isLabor) {
+      const currency = cur || 'TRY';
+      const rate = price ?? 0;
+      const lt = ensureLaborType(laborCode, currency, rate);
+      const name = B || 'Kaynak';
+      let res = resources.get(name);
+      if (res && (res.laborTypeId !== lt.id || (res.rateOverride ?? lt.hourlyRate) !== rate)) {
+        const alt = `${name} (${lt.code})`;
+        res = resources.get(alt);
+        if (!res) {
+          res = { id: uid('r'), name: alt, laborTypeId: lt.id, hoursPerDay: 8 };
+          if (rate !== lt.hourlyRate) res.rateOverride = rate;
+          resources.set(alt, res);
+        }
+      } else if (!res) {
+        res = { id: uid('r'), name, laborTypeId: lt.id, hoursPerDay: 8 };
+        if (rate !== lt.hourlyRate) res.rateOverride = rate;
+        resources.set(name, res);
+      }
+      const line: LaborLine = {
+        id: uid('ll'),
+        ownerId: owner.id,
+        resourceId: res.id,
+        workHours: work ?? 0,
+        distribution: { mode: 'task' },
+      };
+      const d = num(row[C.dur]);
+      if (d !== undefined) line.sapDuration = d;
+      p.laborLines.push(line);
+      rawMonthly.set(line.id, monthly);
+      return;
+    }
+    if (isExpense) {
+      const code = str(row[C.expType]);
+      const qtyL = num(row[C.qty]);
+      const qtyE = num(row[C.dur]);
+      const qtyInTaskCol = qtyL === undefined && qtyE !== undefined;
+      const unit = str(row[C.unit]) || str(row[C.durUnit]);
+      if (code && !expenseTypes.has(code)) expenseTypes.set(code, { id: uid('et'), code, name: str(row[C.mat]) ? 'Malzeme / hizmet alımı' : B });
+      const line: ExpenseLine = {
+        id: uid('el'),
+        ownerId: owner.id,
+        name: B,
+        materialDesc: str(row[C.mat]),
+        expenseCode: code,
+        quantity: qtyL ?? qtyE ?? 1,
+        unit,
+        unitPrice: price ?? 0,
+        currency: cur || 'TRY',
+        distribution: { mode: 'task' },
+      };
+      if (qtyInTaskCol) line.qtyInTaskCol = true;
+      p.expenseLines.push(line);
+      rawMonthly.set(line.id, monthly);
+      return;
+    }
+    // Task satırı
+    const taskType: TaskNode['taskType'] = type === 'masraf' ? 'expense' : 'labor';
+    const task: TaskNode = {
+      id: uid('t'),
+      kind: 'task',
+      parentId: curWbs.id,
+      name: B || 'Task',
+      taskType,
+      start: '',
+      durationDays: 0,
+      progress: 0,
+    };
+    const d = num(row[C.dur]);
+    if (d !== undefined) taskDur.set(task.id, d);
+    p.nodes.push(task);
+    curTask = task;
+  });
+
+  if (!root) throw new Error('Tabloda hiç WBS satırı (A sütunu dolu) bulunamadı.');
+
+  // Para birimleri ve kurlar
+  const curSet = new Set<string>(['TRY']);
+  for (const lt of laborTypes.values()) curSet.add(lt.currency);
+  for (const l of p.expenseLines) curSet.add(l.currency);
+  for (const c of curSet) p.fx[c] = c === 'TRY' ? 1 : c === 'USD' ? 35 : c === 'EUR' ? 38 : 1;
+  p.laborTypes = [...laborTypes.values()];
+  p.resources = [...resources.values()];
+  p.expenseTypes = [...expenseTypes.values()];
+  if (monthCols.length) {
+    const ys = monthCols.map((m) => m.ym).sort();
+    p.monthRange = { start: ys[0], end: ys[ys.length - 1] };
+  }
+
+  // Ek sayfalar (varsa): ayarlar, işçilik türleri, kaynaklar, masraf çeşitleri
+  const set = findSheet(wb, SHEET_SET);
+  if (set) {
+    const kv = new Map(sheetRows(set).slice(1).map((r) => [trKey(r[0]), r[1]] as const));
+    if (kv.has('proje adi') && str(kv.get('proje adi'))) p.name = str(kv.get('proje adi'));
+    if (kv.has('proje kodu') && str(kv.get('proje kodu'))) p.code = str(kv.get('proje kodu'));
+    const sd = parseDateCell(kv.get('baslangic tarihi'));
+    if (sd) p.startDate = sd;
+    if (kv.has('takvim')) p.calendar = trKey(kv.get('takvim')).startsWith('is') ? 'work5' : 'cal7';
+    if (kv.has('ana para birimi') && str(kv.get('ana para birimi'))) p.baseCurrency = str(kv.get('ana para birimi')).toUpperCase();
+    if (kv.has('otomatik zamanlama')) p.autoSchedule = trKey(kv.get('otomatik zamanlama')) !== 'hayir';
+    for (const [k, v] of kv) {
+      const m = /^kur ([a-z]{3})$/.exec(k);
+      if (m && num(v) !== undefined) p.fx[m[1].toUpperCase()] = num(v)!;
+    }
+  }
+  p.fx[p.baseCurrency] = 1;
+  const ltSheet = findSheet(wb, SHEET_LT);
+  if (ltSheet)
+    for (const r of sheetRows(ltSheet).slice(1)) {
+      const code = str(r[0]);
+      if (!code) continue;
+      const ex = p.laborTypes.find((t) => t.code === code);
+      const patch = { code, name: str(r[1]) || `İşçilik türü ${code}`, hourlyRate: num(r[2]) ?? 0, currency: str(r[3]).toUpperCase() || 'TRY' };
+      if (ex) ex.name = patch.name; // ücretler ana tablodaki satırlardan gelir
+      else p.laborTypes.push({ id: uid('lt'), ...patch });
+    }
+  const resSheet = findSheet(wb, SHEET_RES);
+  if (resSheet)
+    for (const r of sheetRows(resSheet).slice(1)) {
+      const name = str(r[0]);
+      if (!name) continue;
+      const lt = p.laborTypes.find((t) => t.code === str(r[1]));
+      let ex = p.resources.find((x) => x.name === name);
+      if (!ex) {
+        if (!lt) continue;
+        ex = { id: uid('r'), name, laborTypeId: lt.id, hoursPerDay: 8 };
+        p.resources.push(ex);
+      }
+      if (num(r[3]) !== undefined) ex.hoursPerDay = num(r[3])!;
+    }
+  const etSheet = findSheet(wb, SHEET_ET);
+  if (etSheet)
+    for (const r of sheetRows(etSheet).slice(1)) {
+      const code = str(r[0]);
+      if (!code) continue;
+      const ex = p.expenseTypes.find((t) => t.code === code);
+      if (ex) ex.name = str(r[1]) || ex.name;
+      else p.expenseTypes.push({ id: uid('et'), code, name: str(r[1]) });
+    }
+
+  // Satır dağılımları (eşit mi, elle mi?)
+  for (const l of p.laborLines) l.distribution = detectDistribution(rawMonthly.get(l.id) ?? {}, laborLinePlanned(p, l).planned);
+  for (const l of p.expenseLines) l.distribution = detectDistribution(rawMonthly.get(l.id) ?? {}, expenseLinePlanned(l));
+
+  // Task tarihleri: önce satırlardaki aylardan türet
+  const planSheet = findSheet(wb, SHEET_PLAN);
+  const planMap = new Map<string, Cell[]>();
+  if (planSheet) {
+    const cnt = new Map<string, number>();
+    for (const r of sheetRows(planSheet).slice(1)) {
+      const base = `${str(r[0])}|${str(r[1])}`;
+      const c = (cnt.get(base) ?? 0) + 1;
+      cnt.set(base, c);
+      planMap.set(c === 1 ? base : `${base}#${c}`, r);
+    }
+  }
+  const taskKeyCount = new Map<string, number>();
+  const firstMonth = monthCols.length ? monthCols[0].ym : undefined;
+  if (firstMonth && !set) p.startDate = normalizeStart(firstOfMonth(firstMonth), p.calendar);
+  const wbsCode = (id: string | null) => {
+    const n = p.nodes.find((x) => x.id === id);
+    return n && n.kind === 'wbs' ? n.code : '';
+  };
+  let cursor = p.startDate;
+  for (const n of p.nodes) {
+    if (n.kind !== 'task') continue;
+    const lines = [...p.laborLines.filter((l) => l.ownerId === n.id), ...p.expenseLines.filter((l) => l.ownerId === n.id)];
+    const ms = new Set<YearMonth>();
+    for (const l of lines) for (const m of monthsOfDistribution(l.distribution, rawMonthly.get(l.id) ?? {})) ms.add(m);
+    const sorted = [...ms].sort();
+    const base = `${wbsCode(n.parentId)}|${n.name}`;
+    const c = (taskKeyCount.get(base) ?? 0) + 1;
+    taskKeyCount.set(base, c);
+    const plan = planMap.get(c === 1 ? base : `${base}#${c}`);
+    const start = plan ? parseDateCell(plan[2]) : undefined;
+    if (plan && start) {
+      n.start = start;
+      n.durationDays = Math.max(1, Math.round(num(plan[3]) ?? 1));
+      n.progress = Math.min(100, Math.max(0, num(plan[4]) ?? 0));
+    } else {
+      n.start = normalizeStart(sorted.length ? firstOfMonth(sorted[0]) : cursor, p.calendar);
+      const lineDur = p.laborLines.find((l) => l.ownerId === n.id && l.sapDuration !== undefined)?.sapDuration;
+      const dur = taskDur.get(n.id) ?? lineDur;
+      n.durationDays = Math.max(
+        1,
+        Math.round(dur ?? (sorted.length ? workdaysBetween(n.start, lastOfMonth(sorted[sorted.length - 1]), p.calendar) : 5)),
+      );
+    }
+    cursor = addDays(endDate(n.start, n.durationDays, p.calendar), 1);
+  }
+
+  // Bağımlılıklar
+  const depSheet = findSheet(wb, SHEET_DEPS);
+  if (depSheet) {
+    const find = (code: string, name: string) => p.nodes.find((n) => n.kind === 'task' && n.name === name && wbsCode(n.parentId) === code);
+    for (const r of sheetRows(depSheet).slice(1)) {
+      const a = find(str(r[0]), str(r[1]));
+      const b = find(str(r[2]), str(r[3]));
+      if (a && b && a.id !== b.id) p.dependencies.push({ id: uid('d'), from: a.id, to: b.id, lag: num(r[4]) ?? 0 });
+    }
+  }
+
+  // Başlangıç = en erken task
+  if (!set) {
+    const starts = p.nodes.filter((n): n is TaskNode => n.kind === 'task').map((n) => n.start);
+    if (starts.length) p.startDate = starts.sort()[0];
+  }
+  if (!p.nodes.some((n) => n.kind === 'wbs' && n.parentId === null)) throw new Error('Kök WBS bulunamadı.');
+  const renumbered = renumber(p);
+  const result = p.autoSchedule ? applyDependencies(renumbered) : renumbered;
+
+  // Uyarılar: plan tutarı ile aylık dağılım toplamı uyuşmuyorsa
+  const cost = computeCosts(result);
+  for (const lc of cost.lines.values()) {
+    if (Math.abs(lc.planned - lc.distributed) > 0.5) {
+      const owner = result.nodes.find((n) => n.id === lc.ownerId);
+      const line = result.laborLines.find((l) => l.id === lc.id);
+      const lineName = line ? result.resources.find((r) => r.id === line.resourceId)?.name : result.expenseLines.find((l) => l.id === lc.id)?.name;
+      warnings.push(
+        `"${lineName ?? lc.id}" (${owner?.name ?? ''}): plan tutarı ${lc.planned.toLocaleString('tr-TR')} ${lc.currency}, aylık dağılım toplamı ${lc.distributed.toLocaleString('tr-TR')} ${lc.currency}. Aylık değerler Excel'deki gibi korundu.`,
+      );
+    }
+  }
+  return { project: result, warnings };
+}
+
+function monthsOfDistribution(d: Distribution, raw: Record<YearMonth, number>): YearMonth[] {
+  if (d.mode === 'even') return monthsBetween(d.start, d.end);
+  if (d.mode === 'manual') return Object.keys(d.values);
+  return Object.keys(raw);
+}
+
+/** Aylık değerler ardışık ve eşit dağılıma uyuyorsa 'even', değilse 'manual'. */
+export function detectDistribution(monthly: Record<YearMonth, number>, planned: number): Distribution {
+  const ms = Object.keys(monthly).sort();
+  if (!ms.length) return { mode: 'task' };
+  const a = ms[0];
+  const b = ms[ms.length - 1];
+  const contiguous = ymIndex(b) - ymIndex(a) + 1 === ms.length;
+  if (contiguous) {
+    const even = evenSplit(planned, ms.length);
+    if (ms.every((m, i) => Math.abs(monthly[m] - even[i]) < 0.005)) return { mode: 'even', start: a, end: b };
+  }
+  return { mode: 'manual', values: { ...monthly } };
+}

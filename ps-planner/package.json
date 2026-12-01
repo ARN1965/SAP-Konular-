@@ -1,0 +1,31 @@
+{
+    "name": "ps-planner",
+    "version": "1.0.0",
+    "license": "ISC",
+    "description": "PS Planlayici - WBS, Gantt, kaynak ve masraf planlama (yerel, tarayicida calisir)",
+    "dependencies": {
+        "react": "^18.3.1",
+        "react-dom": "^18.3.1",
+        "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    },
+    "devDependencies": {
+        "@types/node": "^22.20.7",
+        "@types/react": "^18.3.32",
+        "@types/react-dom": "^18.3.7",
+        "@vitejs/plugin-react": "^4.7.0",
+        "playwright-core": "^1.65.1",
+        "typescript": "^5.9.3",
+        "vite": "^5.4.21",
+        "vite-plugin-singlefile": "^2.3.4",
+        "vitest": "^2.1.9"
+    },
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "dev": "vite",
+        "build": "tsc --noEmit && vite build && node scripts/copy-release.mjs",
+        "preview": "vite preview",
+        "test": "vitest run",
+        "typecheck": "tsc --noEmit"
+    }
+}

@@ -1,0 +1,55 @@
+# PS Planlayıcı
+
+SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak (personel) ataması**, **masraf planlaması**, **maliyet özeti** ve **Excel içe/dışa aktarım** (`PS-Tasarım.xlsx` düzeninde). Arayüz Türkçedir. Sunucu veya kurulum gerektirmez; veriler yalnızca sizin bilgisayarınızdaki tarayıcıda saklanır.
+
+## Çalıştırma (kurulum yok)
+
+1. Bu klasördeki **`Baslat.bat`** dosyasına çift tıklayın  
+   (ya da doğrudan **`PS-Planlayici.html`** dosyasını Chrome / Edge ile açın).
+2. Uygulama, ekteki örnek projeyle (`PS-Tasarım.xlsx`) açılır. Kendi projeniz için **Dosya / Excel → Boş proje oluştur**.
+
+> `PS-Planlayici.html` tek dosyadır; e-postayla veya USB ile başka bilgisayara kopyalayıp aynı şekilde açabilirsiniz.
+
+## Özellikler
+
+| Sekme | Ne yapılır |
+| --- | --- |
+| **Plan (WBS + Gantt)** | WBS ekle/sil/yeniden adlandır, girinti/çıkıntı, sürükle-bırak ile taşı; WBS kodu otomatik (`Kodları otomatik yap`) veya elle. Task: başlangıç, süre (iş günü), tip (İşçilik/Masraf), ilerleme %. Gantt: gün/hafta/ay ölçeği, barı sürükleyerek **taşı**, kenarından çekerek **süreyi değiştir**, barın sağındaki daireyi başka bara sürükleyerek **bağımlılık (Bitişte Başla)** kur; WBS özet çubukları otomatik hesaplanır. |
+| **Detay paneli** | Seçili WBS/task için kaynak ataması (Work saat), masraf satırları ve öncül task'lar. |
+| **Kaynaklar** | İşçilik türleri (P1/P2/P3…, saatlik ücret, para birimi), personel listesi, aylık/haftalık **kaynak yükü** (aşırı yükleme kırmızı). |
+| **Masraflar** | Masraf çeşidi (kod + ad), masraf satırları: miktar × birim fiyat, ölçü birimi, para birimi. |
+| **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
+| **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
+| **PS tablosu** | Excel'e aktarılacak düzenin önizlemesi. |
+| **Dosya / Excel** | Excel'e aktar / Excel'den içe aktar, **proje JSON** kaydet/aç, boş proje, örnek projeyi yükle, proje ayarları. |
+
+Geri al / Yinele düğmeleri üst çubuktadır. Her değişiklik otomatik kaydedilir.
+
+## Excel düzeni
+
+Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:
+
+`WBS | Tanımı | Malzeme Tanımı | Taks Tipi | Task Süre | ÖB | Work | ÖB | Masraf Çeşidi | İşçilik Türü | Para Birimi | Miktar | ÖB | Birim Fiyat | aylık sütunlar…`
+
+- İşçilik satırı: **Work (saat) × saatlik ücret**; masraf satırı: **Miktar × Birim fiyat**.
+- Dışa aktarılan dosyada ayrıca `Plan` (tarih/süre/ilerleme), `Bağımlılıklar`, `İşçilik Türleri`, `Kaynaklar`, `Masraf Çeşitleri` ve `Ayarlar` sayfaları bulunur; böylece dosya **tam gidiş-dönüş** yapar. SAP'tan gelen dosyada bu sayfalar yoksa task tarihleri aylık dağılımdan tahmin edilir.
+- Örnekte üç kaynak satırının (Personel3, 7, 8) aylık toplamı plan tutarıyla uyuşmuyor; uygulama aylık değerleri Excel'deki gibi korur ve uyarır (Maliyet özetinde "Fark" sütunu).
+
+## Önemli notlar
+
+- **Kurlar örnek değerdir** (1 USD = 35 TRY, 1 EUR = 38 TRY). *Maliyet özeti → Para birimi ve kurlar* bölümünden kendi kurunuzu girin. Excel'e aktarılan tutarlar para birimi bazında kalır, kur yalnızca özet ekranlarında kullanılır.
+- Veri tarayıcının yerel deposunda (localStorage) durur. Tarayıcı verisini temizlerseniz kaybolur; düzenli olarak **Excel'e aktar** veya **Projeyi kaydet (.json)** ile yedek alın.
+- Aynı bilgisayarda farklı tarayıcı/profil farklı veri görür.
+
+## Geliştiriciler için
+
+Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiyacı yoktur).
+
+```bash
+npm install
+npm run dev        # geliştirme sunucusu
+npm test           # birim testleri (maliyet, aylık dağıtım, ağaç, bağımlılık, Excel gidiş-dönüş)
+npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
+```
+
+Teknoloji: Vite + React + TypeScript, Excel için [SheetJS](https://sheetjs.com) 0.20.3 (`xlsx`), Gantt özel olarak yazılmıştır. Kaynak kod `src/` altındadır (`lib/` iş mantığı, `components/` arayüz); örnek dosya `src/sample/PS-Tasarim.xlsx`.

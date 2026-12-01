@@ -1,0 +1,247 @@
+import { useRef, useState } from 'react';
+import type { TaskNode } from '../types';
+import { useStore } from '../store';
+import { addDays, fromDayNum, isWorkday, monthShort, normalizeStart, todayISO, toDayNum, workdaysBetween } from '../lib/dates';
+import { addDependency, type Row } from '../lib/tree';
+
+export type Zoom = 'day' | 'week' | 'month';
+export const ROW_H = 30;
+export const HEAD_H = 44;
+export const PX_PER_DAY: Record<Zoom, number> = { day: 26, week: 9, month: 2.6 };
+
+export interface Range {
+  t0: number; // ilk gün numarası
+  days: number;
+}
+
+interface Drag {
+  id: string;
+  mode: 'move' | 'left' | 'right';
+  x0: number;
+  start: string;
+  dur: number;
+  endDay: number;
+  began: boolean;
+}
+
+export function computeRange(rows: Row[], schedule: Map<string, { start: string; end: string }>, zoom: Zoom): Range {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const r of rows) {
+    const s = schedule.get(r.node.id);
+    if (!s) continue;
+    min = Math.min(min, toDayNum(s.start));
+    max = Math.max(max, toDayNum(s.end));
+  }
+  if (!Number.isFinite(min)) {
+    min = toDayNum(todayISO());
+    max = min + 60;
+  }
+  let t0 = min - 7;
+  if (zoom !== 'day') {
+    const d = new Date(t0 * 86400000);
+    t0 = Math.round(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) / 86400000);
+  } else t0 -= (((t0 + 3) % 7) + 7) % 7; // pazartesiye hizala
+  const days = Math.max(max + 40 - t0, zoom === 'day' ? 70 : 120);
+  return { t0, days };
+}
+
+function headerCells(range: Range, zoom: Zoom, ppd: number) {
+  const top: { label: string; left: number; width: number }[] = [];
+  const bottom: { label: string; left: number; width: number; weekend?: boolean }[] = [];
+  const end = range.t0 + range.days;
+  let curKey = '';
+  for (let n = range.t0; n < end; n++) {
+    const dt = new Date(n * 86400000);
+    const y = dt.getUTCFullYear();
+    const m = dt.getUTCMonth() + 1;
+    const d = dt.getUTCDate();
+    const key = zoom === 'month' ? String(y) : `${y}-${m}`;
+    if (key !== curKey) {
+      curKey = key;
+      top.push({ label: zoom === 'month' ? String(y) : `${monthShort(m)} ${y}`, left: (n - range.t0) * ppd, width: 0 });
+    }
+    top[top.length - 1].width += ppd;
+    if (zoom === 'day') {
+      bottom.push({ label: String(d), left: (n - range.t0) * ppd, width: ppd, weekend: !isWorkday(n, 'work5') });
+    } else if (zoom === 'week') {
+      if ((((n + 3) % 7) + 7) % 7 === 0) bottom.push({ label: String(d), left: (n - range.t0) * ppd, width: 7 * ppd });
+    } else if (d === 1) {
+      const dim = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      bottom.push({ label: monthShort(m), left: (n - range.t0) * ppd, width: dim * ppd });
+    }
+  }
+  return { top, bottom };
+}
+
+export function Gantt(props: { rows: Row[]; zoom: Zoom; range: Range }) {
+  const { project, cost, selectedId, select, begin, live, update } = useStore();
+  const { rows, zoom, range } = props;
+  const ppd = PX_PER_DAY[zoom];
+  const width = range.days * ppd;
+  const drag = useRef<Drag | null>(null);
+  const [link, setLink] = useState<{ from: string; x: number; y: number } | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const hdr = headerCells(range, zoom, ppd);
+  const x = (iso: string) => (toDayNum(iso) - range.t0) * ppd;
+  const rowIndex = new Map(rows.map((r, i) => [r.node.id, i]));
+  const today = todayISO();
+
+  const startDrag = (e: React.MouseEvent, t: TaskNode, mode: Drag['mode']) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    select(t.id);
+    const sp = cost.schedule.get(t.id)!;
+    const d: Drag = { id: t.id, mode, x0: e.clientX, start: t.start, dur: t.durationDays, endDay: toDayNum(sp.end), began: false };
+    drag.current = d;
+    const move = (ev: MouseEvent) => {
+      const dx = ev.clientX - d.x0;
+      if (!d.began) {
+        if (Math.abs(dx) < 3) return;
+        d.began = true;
+        begin();
+      }
+      const delta = Math.round(dx / ppd);
+      const cal = project.calendar;
+      let start = d.start;
+      let dur = d.dur;
+      if (mode === 'move') {
+        start = normalizeStart(addDays(d.start, delta), cal);
+      } else if (mode === 'right') {
+        dur = workdaysBetween(d.start, fromDayNum(Math.max(toDayNum(d.start), d.endDay + delta)), cal);
+      } else {
+        const ns = normalizeStart(fromDayNum(Math.min(d.endDay, toDayNum(d.start) + delta)), cal);
+        start = ns;
+        dur = workdaysBetween(ns, fromDayNum(d.endDay), cal);
+      }
+      live((p) => ({ ...p, nodes: p.nodes.map((n) => (n.id === d.id && n.kind === 'task' ? { ...n, start, durationDays: dur } : n)) }));
+    };
+    const up = () => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      drag.current = null;
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+
+  const startLink = (e: React.MouseEvent, t: TaskNode) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = bodyRef.current!.getBoundingClientRect();
+    const pos = (ev: MouseEvent) => ({ x: ev.clientX - rect.left, y: ev.clientY - rect.top });
+    setLink({ from: t.id, ...pos(e.nativeEvent) });
+    const move = (ev: MouseEvent) => setLink({ from: t.id, ...pos(ev) });
+    const up = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', move);
+      window.removeEventListener('mouseup', up);
+      setLink(null);
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest('[data-task-id]') as HTMLElement | null;
+      const to = el?.dataset.taskId;
+      if (to && to !== t.id) update((p) => addDependency(p, t.id, to, 0));
+    };
+    window.addEventListener('mousemove', move);
+    window.addEventListener('mouseup', up);
+  };
+
+  const barY = (i: number) => i * ROW_H;
+  const deps = project.dependencies
+    .map((d) => {
+      const a = rowIndex.get(d.from);
+      const b = rowIndex.get(d.to);
+      const sa = cost.schedule.get(d.from);
+      const sb = cost.schedule.get(d.to);
+      if (a === undefined || b === undefined || !sa || !sb) return null;
+      const x1 = x(sa.end) + ppd;
+      const y1 = barY(a) + ROW_H / 2;
+      const x2 = x(sb.start);
+      const y2 = barY(b) + ROW_H / 2;
+      const path =
+        x2 >= x1 + 14
+          ? `M${x1},${y1} H${x1 + 7} V${y2} H${x2}`
+          : `M${x1},${y1} H${x1 + 7} V${y2 + (y2 > y1 ? -ROW_H / 2 : ROW_H / 2)} H${x2 - 7} V${y2} H${x2}`;
+      return { id: d.id, path };
+    })
+    .filter(Boolean) as { id: string; path: string }[];
+
+  const gridLines =
+    zoom === 'day' ? hdr.bottom.filter((c) => c.weekend) : hdr.top;
+
+  return (
+    <div className="gantt" style={{ width }}>
+      <div className="g-head" style={{ height: HEAD_H, width }}>
+        <div className="g-top">
+          {hdr.top.map((c, i) => (
+            <div key={i} className="g-cell" style={{ left: c.left, width: c.width }}>
+              {c.label}
+            </div>
+          ))}
+        </div>
+        <div className="g-bottom">
+          {hdr.bottom.map((c, i) => (
+            <div key={i} className={`g-cell ${c.weekend ? 'we' : ''}`} style={{ left: c.left, width: c.width }}>
+              {zoom === 'day' || c.width > 14 ? c.label : ''}
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="g-body" ref={bodyRef} style={{ height: rows.length * ROW_H, width }}>
+        {gridLines.map((c, i) => (
+          <div key={i} className={zoom === 'day' ? 'g-weekend' : 'g-vline'} style={{ left: c.left, width: zoom === 'day' ? c.width : 1 }} />
+        ))}
+        {rows.map((r, i) => (
+          <div key={r.node.id} className={`g-row ${selectedId === r.node.id ? 'sel' : ''}`} style={{ top: barY(i), height: ROW_H }} onMouseDown={() => select(r.node.id)} />
+        ))}
+        {toDayNum(today) >= range.t0 && toDayNum(today) < range.t0 + range.days && <div className="g-today" style={{ left: x(today) + ppd / 2 }} title={`Bugün: ${today}`} />}
+        <svg className="g-deps" width={width} height={rows.length * ROW_H}>
+          <defs>
+            <marker id="arr" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+              <path d="M0,0 L7,3.5 L0,7 z" fill="#5b6b7e" />
+            </marker>
+          </defs>
+          {deps.map((d) => (
+            <path key={d.id} d={d.path} fill="none" stroke="#5b6b7e" strokeWidth="1.2" markerEnd="url(#arr)" />
+          ))}
+          {link && (() => {
+            const i = rowIndex.get(link.from)!;
+            const s = cost.schedule.get(link.from)!;
+            return <line x1={x(s.end) + ppd} y1={barY(i) + ROW_H / 2} x2={link.x} y2={link.y} stroke="#1f6feb" strokeWidth="1.5" strokeDasharray="4 3" />;
+          })()}
+        </svg>
+        {rows.map((r, i) => {
+          const sp = cost.schedule.get(r.node.id);
+          if (!sp) return null;
+          const left = x(sp.start);
+          const w = Math.max(ppd, (toDayNum(sp.end) - toDayNum(sp.start) + 1) * ppd);
+          const n = r.node;
+          if (n.kind === 'wbs') {
+            return (
+              <div key={n.id} className={`g-sum ${selectedId === n.id ? 'sel' : ''}`} style={{ left, width: w, top: barY(i) + 9 }} title={`${n.code} ${n.name} — %${Math.round(sp.progress)}`} onMouseDown={() => select(n.id)}>
+                <div className="g-sum-fill" style={{ width: `${sp.progress}%` }} />
+                <span className="g-sum-l" />
+                <span className="g-sum-r" />
+              </div>
+            );
+          }
+          return (
+            <div
+              key={n.id}
+              data-task-id={n.id}
+              className={`g-bar ${n.taskType} ${selectedId === n.id ? 'sel' : ''}`}
+              style={{ left, width: w, top: barY(i) + 6 }}
+              title={`${n.name}\n${sp.start} → ${sp.end}  (${n.durationDays} gün, %${n.progress})`}
+              onMouseDown={(e) => startDrag(e, n, 'move')}
+            >
+              <div className="g-fill" style={{ width: `${n.progress}%` }} />
+              <span className="g-grip l" onMouseDown={(e) => startDrag(e, n, 'left')} />
+              <span className="g-grip r" onMouseDown={(e) => startDrag(e, n, 'right')} />
+              <span className="g-link" title="Bağımlılık oluşturmak için sürükleyip başka bir task'ın üzerine bırakın" onMouseDown={(e) => startLink(e, n)} />
+              {w > 70 && <span className="g-label">{n.name}</span>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

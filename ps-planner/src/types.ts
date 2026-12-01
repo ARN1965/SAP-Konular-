@@ -1,0 +1,114 @@
+// Veri modeli. Tarihler 'YYYY-MM-DD', aylar 'YYYY-MM' biçimindedir.
+
+export type Currency = string;
+export type ISODate = string;
+export type YearMonth = string;
+
+export type Calendar = 'work5' | 'cal7'; // iş günü (Pzt–Cum) | takvim günü
+
+/** Aylara dağıtım: görev tarihlerine göre otomatik, seçilen aralığa eşit, ya da elle aylık tutarlar. */
+export type Distribution =
+  | { mode: 'task' }
+  | { mode: 'even'; start: YearMonth; end: YearMonth }
+  | { mode: 'manual'; values: Record<YearMonth, number> };
+
+export interface LaborType {
+  id: string;
+  code: string; // P1, P2, P3 ...
+  name: string;
+  hourlyRate: number;
+  currency: Currency;
+}
+
+export interface Resource {
+  id: string;
+  name: string;
+  laborTypeId: string;
+  /** Doluysa işçilik türünün saatlik ücreti yerine bu kullanılır. */
+  rateOverride?: number;
+  hoursPerDay: number; // günlük kapasite (saat)
+}
+
+export interface ExpenseType {
+  id: string;
+  code: string; // Masraf çeşidi, örn. 7400402002
+  name: string;
+}
+
+interface NodeBase {
+  id: string;
+  parentId: string | null;
+  name: string;
+}
+
+export interface WbsNode extends NodeBase {
+  kind: 'wbs';
+  code: string;
+  codeManual: boolean;
+  collapsed?: boolean;
+}
+
+export interface TaskNode extends NodeBase {
+  kind: 'task';
+  taskType: 'labor' | 'expense'; // İşçilik | Masraf
+  start: ISODate;
+  durationDays: number;
+  progress: number; // 0..100
+}
+
+export type PlanNode = WbsNode | TaskNode;
+
+export interface LaborLine {
+  id: string;
+  ownerId: string; // task ya da WBS
+  resourceId: string;
+  workHours: number;
+  /** Excel'deki "Task Süre" (içe aktarılan, bilgi amaçlı). */
+  sapDuration?: number;
+  distribution: Distribution;
+}
+
+export interface ExpenseLine {
+  id: string;
+  ownerId: string;
+  name: string;
+  materialDesc: string;
+  expenseCode: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  currency: Currency;
+  distribution: Distribution;
+  /** Excel'de miktar "Task Süre/ÖB" sütunlarında ise true (malzeme satırları). */
+  qtyInTaskCol?: boolean;
+}
+
+export interface Dependency {
+  id: string;
+  from: string; // öncül task
+  to: string; // ardıl task
+  lag: number; // gün (FS + gecikme)
+}
+
+export interface Project {
+  version: 1;
+  name: string;
+  code: string;
+  startDate: ISODate;
+  calendar: Calendar;
+  baseCurrency: Currency;
+  /** 1 birim para = fx[kod] ana para birimi. */
+  fx: Record<Currency, number>;
+  autoSchedule: boolean;
+  laborTypes: LaborType[];
+  resources: Resource[];
+  expenseTypes: ExpenseType[];
+  nodes: PlanNode[]; // düz liste; kardeş sırası dizideki sıradır
+  laborLines: LaborLine[];
+  expenseLines: ExpenseLine[];
+  dependencies: Dependency[];
+  /** Excel aylık sütun aralığı (içe aktarılan başlıklar). */
+  monthRange?: { start: YearMonth; end: YearMonth };
+}
+
+export const CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP'];

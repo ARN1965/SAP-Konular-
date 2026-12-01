@@ -1,0 +1,63 @@
+import { Btn } from './components/ui';
+import { useStore, type Tab } from './store';
+import { PlanView } from './components/PlanView';
+import { ResourcesView } from './components/ResourcesView';
+import { ExpensesView } from './components/ExpensesView';
+import { CostView } from './components/CostView';
+import { PsTableView } from './components/PsTableView';
+import { DataView } from './components/DataView';
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'plan', label: 'Plan (WBS + Gantt)' },
+  { id: 'kaynak', label: 'Kaynaklar' },
+  { id: 'masraf', label: 'Masraflar' },
+  { id: 'maliyet', label: 'Maliyet özeti' },
+  { id: 'pstablo', label: 'PS tablosu' },
+  { id: 'dosya', label: 'Dosya / Excel' },
+];
+
+export function App() {
+  const s = useStore();
+  const saved = s.savedAt ? new Date(s.savedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : null;
+  return (
+    <div className="app">
+      <div className="topbar">
+        <span className="brand">PS Planlayıcı</span>
+        <span className="proj" title={s.project.name}>
+          {s.project.code} · {s.project.name}
+        </span>
+        <span className="spacer" />
+        <span className="saved">{saved ? `Otomatik kaydedildi ${saved}` : ''}</span>
+        <Btn onClick={s.undo} disabled={!s.canUndo} title="Geri al (Ctrl+Z)">
+          ↶ Geri al
+        </Btn>
+        <Btn onClick={s.redo} disabled={!s.canRedo} title="Yinele (Ctrl+Y)">
+          ↷ Yinele
+        </Btn>
+      </div>
+      <div className="tabs" role="tablist">
+        {TABS.map((t) => (
+          <button key={t.id} role="tab" className={`tab ${s.tab === t.id ? 'active' : ''}`} onClick={() => s.setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+      <div className="main">
+        {s.tab === 'plan' && <PlanView />}
+        {s.tab === 'kaynak' && <ResourcesView />}
+        {s.tab === 'masraf' && <ExpensesView />}
+        {s.tab === 'maliyet' && <CostView />}
+        {s.tab === 'pstablo' && <PsTableView />}
+        {s.tab === 'dosya' && <DataView />}
+      </div>
+      {s.toast && (
+        <div className="toast" role="status">
+          <span>{s.toast}</span>
+          <button onClick={() => s.notify('')} aria-label="Kapat">
+            ✕
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

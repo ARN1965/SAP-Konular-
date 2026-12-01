@@ -1,0 +1,174 @@
+import { useState } from 'react';
+import type { Distribution, ExpenseLine, LaborLine, Project } from '../types';
+import { CURRENCIES } from '../types';
+import { monthLabel } from '../lib/dates';
+import { getNode } from '../lib/tree';
+import { useStore } from '../store';
+import { DistributionEditor } from './DistributionEditor';
+import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
+
+export function distLabel(d: Distribution, n?: number): string {
+  if (d.mode === 'task') return 'Task süresine göre';
+  if (d.mode === 'even') return d.start === d.end ? `${monthLabel(d.start)}` : `Eşit: ${monthLabel(d.start)} – ${monthLabel(d.end)}`;
+  const k = n ?? Object.keys(d.values).length;
+  return `Elle girilen (${k} ay)`;
+}
+
+export function nodePath(p: Project, id: string): string {
+  const n = getNode(p, id);
+  if (!n) return '?';
+  if (n.kind === 'wbs') return `${n.code} ${n.name}`;
+  const par = getNode(p, n.parentId);
+  return `${par && par.kind === 'wbs' ? par.code : ''} › ${n.name}`;
+}
+
+export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor' | 'expense'; title: string }) {
+  const { cost, update } = useStore();
+  const [open, setOpen] = useState(false);
+  const lc = cost.lines.get(props.line.id);
+  if (!lc) return null;
+  const off = Math.abs(lc.distributed - lc.planned) > 0.01;
+  const save = (distribution: Distribution) =>
+    update((p) =>
+      props.kind === 'labor'
+        ? { ...p, laborLines: p.laborLines.map((x) => (x.id === props.line.id ? { ...x, distribution } : x)) }
+        : { ...p, expenseLines: p.expenseLines.map((x) => (x.id === props.line.id ? { ...x, distribution } : x)) },
+    );
+  return (
+    <>
+      <button className={`link ${off ? 'warn' : ''}`} onClick={() => setOpen(true)} title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : 'Aylara dağıtımı düzenle'}>
+        {off ? '⚠ ' : ''}
+        {distLabel(props.line.distribution, Object.keys(lc.monthly).length)}
+      </button>
+      {open && (
+        <DistributionEditor
+          title={props.title}
+          planned={lc.planned}
+          currency={lc.currency}
+          ownerId={props.line.ownerId}
+          distribution={props.line.distribution}
+          onSave={save}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
+  );
+}
+
+export function LaborLineRow({ line }: { line: LaborLine }) {
+  const { project, cost, update } = useStore();
+  const set = (patch: Partial<LaborLine>) => update((p) => ({ ...p, laborLines: p.laborLines.map((x) => (x.id === line.id ? { ...x, ...patch } : x)) }));
+  const res = project.resources.find((r) => r.id === line.resourceId);
+  const lt = project.laborTypes.find((t) => t.id === res?.laborTypeId);
+  const lc = cost.lines.get(line.id);
+  return (
+    <tr>
+      <td style={{ minWidth: 170 }}>
+        <SelectCell
+          value={line.resourceId}
+          options={project.resources.map((r) => ({ value: r.id, label: r.name }))}
+          onChange={(v) => set({ resourceId: v })}
+        />
+      </td>
+      <td>
+        <span className="badge labor">{lt?.code ?? '-'}</span>
+      </td>
+      <td style={{ width: 90 }}>
+        <NumCell value={line.workHours} min={0} onCommit={(v) => set({ workHours: v })} />
+      </td>
+      <td className="num">
+        {fmt(lc?.rate)} {lc?.currency}
+      </td>
+      <td className="num">
+        {fmt(lc?.planned)} {lc?.currency}
+      </td>
+      <td>
+        <DistButton line={line} kind="labor" title={`Aylara dağıtım — ${res?.name ?? ''}`} />
+      </td>
+      <td>
+        <Btn kind="ghost" title="Satırı sil" onClick={() => update((p) => ({ ...p, laborLines: p.laborLines.filter((x) => x.id !== line.id) }))}>
+          🗑
+        </Btn>
+      </td>
+    </tr>
+  );
+}
+
+export function ExpenseLineRow({ line, showOwner }: { line: ExpenseLine; showOwner?: boolean }) {
+  const { project, cost, update, select, setTab } = useStore();
+  const set = (patch: Partial<ExpenseLine>) => update((p) => ({ ...p, expenseLines: p.expenseLines.map((x) => (x.id === line.id ? { ...x, ...patch } : x)) }));
+  const lc = cost.lines.get(line.id);
+  const types = project.expenseTypes.some((t) => t.code === line.expenseCode) || !line.expenseCode ? project.expenseTypes : [...project.expenseTypes, { id: '_x', code: line.expenseCode, name: '(katalogda yok)' }];
+  return (
+    <tr>
+      {showOwner && (
+        <td style={{ minWidth: 170 }}>
+          <button
+            className="link"
+            onClick={() => {
+              select(line.ownerId);
+              setTab('plan');
+            }}
+          >
+            {nodePath(project, line.ownerId)}
+          </button>
+        </td>
+      )}
+      <td style={{ minWidth: 150 }}>
+        <TextCell value={line.name} onCommit={(v) => set({ name: v })} placeholder="Masraf adı" />
+      </td>
+      <td style={{ minWidth: 120 }}>
+        <TextCell value={line.materialDesc} onCommit={(v) => set({ materialDesc: v })} placeholder="Malzeme tanımı" />
+      </td>
+      <td style={{ minWidth: 150 }}>
+        <SelectCell
+          value={line.expenseCode}
+          placeholder="—"
+          options={types.map((t) => ({ value: t.code, label: `${t.code} ${t.name}` }))}
+          onChange={(v) => {
+            const t = project.expenseTypes.find((x) => x.code === v);
+            set({ expenseCode: v, ...(t && !line.name ? { name: t.name } : {}) });
+          }}
+        />
+      </td>
+      <td style={{ width: 80 }}>
+        <NumCell value={line.quantity} min={0} onCommit={(v) => set({ quantity: v })} />
+      </td>
+      <td style={{ width: 60 }}>
+        <TextCell value={line.unit} onCommit={(v) => set({ unit: v })} />
+      </td>
+      <td style={{ width: 100 }}>
+        <NumCell value={line.unitPrice} min={0} onCommit={(v) => set({ unitPrice: v })} />
+      </td>
+      <td style={{ width: 70 }}>
+        <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => set({ currency: v })} />
+      </td>
+      <td className="num">
+        {fmt(lc?.planned)} {line.currency}
+      </td>
+      <td>
+        <DistButton line={line} kind="expense" title={`Aylara dağıtım — ${line.name}`} />
+      </td>
+      <td>
+        <Btn kind="ghost" title="Satırı sil" onClick={() => update((p) => ({ ...p, expenseLines: p.expenseLines.filter((x) => x.id !== line.id) }))}>
+          🗑
+        </Btn>
+      </td>
+    </tr>
+  );
+}
+
+export function newExpenseLine(ownerId: string, id: string): ExpenseLine {
+  return {
+    id,
+    ownerId,
+    name: '',
+    materialDesc: '',
+    expenseCode: '',
+    quantity: 1,
+    unit: 'ADT',
+    unitPrice: 0,
+    currency: 'TRY',
+    distribution: { mode: 'task' },
+  };
+}
