@@ -13,7 +13,7 @@ export interface PsRowRef {
 /** 14 Excel sütunu + 2 salt okunur tarih sütunu (Başlangıç/Bitiş) */
 export const PS_MONTH_COL = 16;
 
-const trKey = (s: string) =>
+export const trKey = (s: string) =>
   s
     .trim()
     .toLocaleLowerCase('tr')
@@ -121,7 +121,7 @@ export function applyPsCell(p: Project, row: PsRowRef, col: number, text: string
   return p;
 }
 
-function monthEdit(
+export function monthEdit(
   p: Project,
   kind: 'labor' | 'expense',
   id: string,

@@ -3,7 +3,7 @@ import type { Distribution, ExpenseLine, LaborLine, Project } from '../types';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
 import { getNode } from '../lib/tree';
-import { effectiveRate } from '../lib/calc';
+import { CURVE_LABEL, effectiveRate } from '../lib/calc';
 import { useStore } from '../store';
 import { DistributionEditor } from './DistributionEditor';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
@@ -11,6 +11,7 @@ import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
 export function distLabel(d: Distribution, n?: number): string {
   if (d.mode === 'task') return 'Task süresine göre';
   if (d.mode === 'even') return d.start === d.end ? `${monthLabel(d.start)}` : `Eşit: ${monthLabel(d.start)} – ${monthLabel(d.end)}`;
+  if (d.mode === 'curve') return CURVE_LABEL[d.curve] + (d.start && d.end ? `: ${monthLabel(d.start)} – ${monthLabel(d.end)}` : '');
   const k = n ?? Object.keys(d.values).length;
   return `Elle girilen (${k} ay)`;
 }

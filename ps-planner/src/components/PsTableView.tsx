@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
+import { useMemo } from 'react';
 import type { ExpenseLine, LaborLine, PlanNode } from '../types';
 import { CURRENCIES } from '../types';
 import { useStore } from '../store';
@@ -7,7 +7,8 @@ import { addMonths, formatDateTR, monthLabel } from '../lib/dates';
 import { effectiveRate } from '../lib/calc';
 import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, ensureExpenseType, extendMonthRange, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine, type LineKind } from '../lib/lines';
 import { addTask, addWbs, childIndex, childrenOf, deleteNode, moveDown, moveNode, moveUp, resetCodes, rootNode, updateNode } from '../lib/tree';
-import { PS_MONTH_COL, applyPsCell, parseClipboardGrid, type PsRowRef } from '../lib/psTable';
+import { PS_MONTH_COL, applyPsCell, type PsRowRef } from '../lib/psTable';
+import { useGridNav } from './gridNav';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
 
 type Row =
@@ -292,110 +293,27 @@ export function PsTableView() {
     );
   };
 
-  const tbodyRef = useRef<HTMLTableSectionElement>(null);
-  const editableAt = (r: number, c: number): HTMLElement | null => {
-    const tr = tbodyRef.current?.rows[r];
-    const td = tr?.cells[c + 1];
-    return (td?.querySelector('input:not([disabled]), select:not([disabled])') as HTMLElement | null) ?? null;
-  };
-  const focusCell = (el: HTMLElement | null) => {
-    if (!el) return false;
-    el.focus();
-    if (el instanceof HTMLInputElement) el.select();
-    return true;
-  };
-  const posOf = (el: HTMLElement) => {
-    const td = el.closest('td');
-    const tr = td?.parentElement as HTMLTableRowElement | null;
-    if (!td || !tr || tr.parentElement !== tbodyRef.current) return null;
-    return { r: tr.sectionRowIndex, c: td.cellIndex - 1 };
-  };
-  const nCols = PS_MONTH_COL + months.length;
-  const vertical = (r: number, c: number, dir: 1 | -1) => {
-    for (let i = r + dir; i >= 0 && i < rows.length; i += dir) if (focusCell(editableAt(i, c))) return true;
-    return false;
-  };
-  const horizontal = (r: number, c: number, dir: 1 | -1) => {
-    let rr = r;
-    let cc = c + dir;
-    for (let guard = 0; guard < rows.length * (nCols + 1); guard++) {
-      if (cc < 0 || cc >= nCols) {
-        rr += dir;
-        cc = dir > 0 ? 0 : nCols - 1;
-        if (rr < 0 || rr >= rows.length) return false;
-      }
-      if (focusCell(editableAt(rr, cc))) return true;
-      cc += dir;
-    }
-    return false;
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLTableElement>) => {
-    const el = e.target as HTMLElement;
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement)) return;
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {
-      if (el.dataset.dirty) return; // hücre içi yazım geri alması tarayıcıda kalsın
-      e.preventDefault();
-      const p = posOf(el);
-      el.blur();
-      if (e.key.toLowerCase() === 'y' || e.shiftKey) redo();
-      else undo();
-      if (p) setTimeout(() => focusCell(editableAt(p.r, p.c)), 0);
-      return;
-    }
-    const pos = posOf(el);
-    if (!pos) return;
-    const isInput = el instanceof HTMLInputElement;
-    let handled = false;
-    switch (e.key) {
-      case 'Enter':
-        handled = vertical(pos.r, pos.c, e.shiftKey ? -1 : 1);
-        if (!handled) el.blur();
-        handled = true;
-        break;
-      case 'Tab':
-        handled = horizontal(pos.r, pos.c, e.shiftKey ? -1 : 1);
-        break;
-      case 'ArrowDown':
-        if (isInput) handled = vertical(pos.r, pos.c, 1);
-        break;
-      case 'ArrowUp':
-        if (isInput) handled = vertical(pos.r, pos.c, -1);
-        break;
-      case 'ArrowRight':
-        if (isInput && el.selectionStart === el.value.length && el.selectionEnd === el.value.length) handled = horizontal(pos.r, pos.c, 1);
-        break;
-      case 'ArrowLeft':
-        if (isInput && el.selectionStart === 0 && el.selectionEnd === 0) handled = horizontal(pos.r, pos.c, -1);
-        break;
-    }
-    if (handled) e.preventDefault();
-  };
-
-  const onPaste = (e: ClipboardEvent<HTMLTableElement>) => {
-    const el = e.target as HTMLElement;
-    const text = e.clipboardData.getData('text/plain');
-    if (!(el instanceof HTMLInputElement || el instanceof HTMLSelectElement) || !/[\t\n]/.test(text.replace(/\n$/, ''))) return;
-    const pos = posOf(el);
-    if (!pos) return;
-    e.preventDefault();
-    const grid = parseClipboardGrid(text);
-    const snapshot = rows.map((r) => ({ type: r.type, id: r.type === 'node' ? r.node.id : r.line.id } as PsRowRef));
-    el.blur();
-    update((p) => {
-      let q = p;
-      grid.forEach((cells, i) => {
-        const ref = snapshot[pos.r + i];
-        if (!ref) return;
-        cells.forEach((txt, j) => {
-          q = applyPsCell(q, ref, pos.c + j, txt, months, cost.lines.get(ref.id)?.monthly ?? {});
+  const { tbodyRef, tableProps } = useGridNav({
+    rowCount: rows.length,
+    nCols: PS_MONTH_COL + months.length,
+    undo,
+    redo,
+    onPasteGrid: (grid, pos) => {
+      const snapshot = rows.map((r) => ({ type: r.type, id: r.type === 'node' ? r.node.id : r.line.id }) as PsRowRef);
+      update((p) => {
+        let q = p;
+        grid.forEach((cells, i) => {
+          const ref = snapshot[pos.r + i];
+          if (!ref) return;
+          cells.forEach((txt, j) => {
+            q = applyPsCell(q, ref, pos.c + j, txt, months, cost.lines.get(ref.id)?.monthly ?? {});
+          });
         });
+        return q;
       });
-      return q;
-    });
-    notify(`${grid.length} satır × ${Math.max(...grid.map((g) => g.length))} sütun yapıştırıldı.`);
-    setTimeout(() => focusCell(editableAt(pos.r, pos.c)), 0);
-  };
+      notify(`${grid.length} satır × ${Math.max(...grid.map((g) => g.length))} sütun yapıştırıldı.`);
+    },
+  });
 
   return (
     <div className="page ps-page" style={{ maxWidth: 'none' }}>
@@ -441,7 +359,7 @@ export function PsTableView() {
         </span>
       </div>
       <div className="load-wrap" style={{ height: 'calc(100vh - 290px)', minHeight: 220 }}>
-        <table className="grid pstable" onKeyDown={onKeyDown} onPaste={onPaste} onInput={(e) => ((e.target as HTMLElement).dataset.dirty = '1')} onBlur={(e) => delete (e.target as HTMLElement).dataset.dirty}>
+        <table className="grid pstable" {...tableProps}>
           <thead>
             <tr>
               <th />

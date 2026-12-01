@@ -114,3 +114,13 @@ table.pstable tr.line-row td {
 table.pstable tr.sel td {
   background: var(--accent-soft);
 }
+table.exptable td.act input[type='checkbox'] {
+  margin: 0 4px 0 2px;
+  vertical-align: middle;
+}
+table.exptable td.act {
+  min-width: 140px;
+}
+svg.spark rect {
+  fill: var(--accent, #2f6fd6);
+}

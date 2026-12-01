@@ -17,7 +17,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 | **Plan (WBS + Gantt)** | WBS ekle/sil/yeniden adlandır, girinti/çıkıntı, sürükle-bırak ile taşı; WBS kodu otomatik (`Kodları otomatik yap`) veya elle. Task: başlangıç, süre (iş günü), tip (İşçilik/Masraf), ilerleme %. Gantt: gün/hafta/ay ölçeği, barı sürükleyerek **taşı**, kenarından çekerek **süreyi değiştir**, barın uçlarındaki daireleri başka bara sürükleyerek **bağımlılık (FS/SS/FF/SF)** kur (ayrıntı: *Bağımlılıklar* bölümü); WBS özet çubukları otomatik hesaplanır. |
 | **Detay paneli** | Seçili WBS/task için kaynak ataması (Work saat), masraf satırları ve öncül task'lar. |
 | **Kaynaklar** | İşçilik türleri (P1/P2/P3…, saatlik ücret, para birimi), personel listesi, aylık/haftalık **kaynak yükü** (aşırı yükleme kırmızı). |
-| **Masraflar** | Masraf çeşidi (kod + ad), masraf satırları: miktar × birim fiyat, ölçü birimi, para birimi. |
+| **Masraflar** | Excel gibi düzenlenebilir/yapıştırılabilir masraf tablosu: WBS/task tarihleri, miktar × birim fiyat veya tutar, eşit/ön-arka yüklü/çan/S-eğrisi/özel yüzde/elle aylık dağıtım, para birimi bazında toplamlar. Masraf çeşidi kataloğu (kod + ad). |
 | **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
 | **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
 | **PS tablosu** | Excel düzeninde **tam düzenlenebilir** tablo (aşağıya bakın). |
@@ -36,6 +36,18 @@ Tek veri modeli vardır: aşağıdaki ekranların hepsi aynı veriyi düzenler; 
   - Notlar: Task tipi sadece task satırında, GÜN/Saat ölçü birimleri sabittir. İşçilik Türü kaynağa bağlıdır: değiştirirseniz o personelin tüm satırları etkilenir. WBS kodunu elle yazarsanız sabitlenir, boşaltırsanız otomatik olur.
   - Ctrl+Z / Ctrl+Y hücre dışındayken (veya hücrede yazı yazmadıysanız) üst çubuktaki Geri al/Yinele ile aynı çalışır.
 - **Detay paneli** (Plan sekmesi) ve **Masraflar** sekmesi de masraf satırı ekleme/düzenleme sunar.
+
+## Masraf planlama (Masraflar sekmesi)
+Excel gibi çalışan düzenlenebilir bir tablodur (PS tablosuyla aynı gezinme/yapıştırma altyapısı):
+
+- **Gezinme:** Enter/Tab/ok tuşları; Ctrl+Z / Ctrl+Y geri al/yinele. **+ Masraf satırı**, ▲ ▼ 🗑 ile ekle/taşı/sil.
+- **Excel'den yapıştırma:** bir hücreye tıklayıp Ctrl+V. Sütun sırası: `WBS/Task | Başlangıç | Bitiş | Masraf adı | Malzeme | Masraf çeşidi | Miktar | ÖB | Birim fiyat | PB | Tutar | Dağıtım yöntemi | (Eğri) | (Dağıtılan) | (Fark) | aylar…`. WBS sütunu WBS kodu, "kod ad", ad veya "kod › task" olabilir; eşleşmeyen WBS için uyarı verilir. Tablonun sonunu aşan satırlar için yeni masraf satırı açılır. Başlangıç/bitiş sütunları salt okunurdur (yapıştırmada yok sayılır). Aylık tutar yapıştırılıp tutar boşsa tutar aylıkların toplamı olur.
+- **Tarihler:** her satırda bağlı olduğu WBS/task'ın başlangıç–bitişi görünür (WBS tarihleri alt task'lardan hesaplanır).
+- **Tutar:** miktar × birim fiyat ya da doğrudan **Tutar** hücresi (birim fiyat buna göre hesaplanır).
+- **Dağıtım yöntemi (satır bazında; üstteki araç çubuğundan seçili satırlara toplu):** *Eşit* (task/WBS tarihleri), *Eşit (seçili aralık)*, **Ön yüklü**, **Arka yüklü**, **Çan eğrisi**, **S-eğrisi**, **Özel yüzdeler**, **Elle**. Tutar, tarih aralığı ya da yöntem değişince aylara otomatik dağıtılır; yuvarlama farkı son aya eklenir, toplam tutarla kuruşu kuruşuna eşit kalır. Elle girilmiş satırlar otomatik yeniden dağıtılmaz (uyarı verilir).
+- **Özel yüzdeler:** yöntem hücresinin yanındaki düğmeyle açılan pencerede ay bazında % ağırlık girilir (toplam %100 kontrolü, "%100'e oranla", çan/S/ön/arka eğrisinden doldurma). Toplam %100 değilse satırda ⚠ görünür ve oranlanarak dağıtılır.
+- **Toplamlar:** satır toplamı ve plan tutarı farkı, para birimi bazında sütun toplamları; her satırda küçük **eğri önizlemesi**.
+- **Excel/JSON:** yöntem ve ağırlıklar JSON'da ve Excel'deki `Dağıtım` sayfasında saklanır (gidiş-dönüşte korunur). Eski dosyalardaki eşit/elle dağılımlar aynen çalışır; Excel'deki aylık değerler eğriyle uyuşmuyorsa dosyadaki değerler korunur (uyarı verilir).
 
 ## Bağımlılıklar, satır tarihleri ve WBS tarihleri
 
@@ -77,7 +89,7 @@ Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:
 `WBS | Tanımı | Malzeme Tanımı | Taks Tipi | Task Süre | ÖB | Work | ÖB | Masraf Çeşidi | İşçilik Türü | Para Birimi | Miktar | ÖB | Birim Fiyat | aylık sütunlar…`
 
 - İşçilik satırı: **Work (saat) × saatlik ücret**; masraf satırı: **Miktar × Birim fiyat**.
-- Dışa aktarılan dosyada ayrıca `Plan` (tarih/süre/ilerleme), `Bağımlılıklar`, `İşçilik Türleri`, `Kaynaklar`, `Masraf Çeşitleri` ve `Ayarlar` sayfaları bulunur; böylece dosya **tam gidiş-dönüş** yapar. SAP'tan gelen dosyada bu sayfalar yoksa task tarihleri aylık dağılımdan tahmin edilir.
+- Dışa aktarılan dosyada ayrıca `Plan` (tarih/süre/ilerleme), `Bağımlılıklar`, `İşçilik Türleri`, `Kaynaklar`, `Masraf Çeşitleri`, `Dağıtım` (eğri yöntemi/ağırlıkları) ve `Ayarlar` sayfaları bulunur; böylece dosya **tam gidiş-dönüş** yapar. SAP'tan gelen dosyada bu sayfalar yoksa task tarihleri aylık dağılımdan tahmin edilir.
 - Örnekte üç kaynak satırının (Personel3, 7, 8) aylık toplamı plan tutarıyla uyuşmuyor; uygulama aylık değerleri Excel'deki gibi korur ve uyarır (Maliyet özetinde "Fark" sütunu).
 
 ## Önemli notlar
@@ -93,7 +105,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # 43 birim testi (maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş)
+npm test           # 56 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 

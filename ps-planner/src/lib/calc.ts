@@ -1,4 +1,4 @@
-import type { Currency, Distribution, ExpenseLine, LaborLine, Project, Resource, YearMonth } from '../types';
+import type { Currency, CurveKind, Distribution, ExpenseLine, LaborLine, Project, Resource, YearMonth } from '../types';
 import { isWorkday, monthsBetween, toDayNum, ymOf } from './dates';
 import { ancestorIds, rootNode } from './tree';
 import { computeSchedule, type Span } from './schedule';
@@ -17,6 +17,9 @@ export interface LineCalc {
   rate?: number;
   /** Elle girilmiş aylık tutarlar task tarih aralığının dışında kalıyorsa true. */
   outside?: boolean;
+  /** Eğri 'custom' ise ay aralığındaki yüzde ağırlıkların toplamı ve aralık dışında kalan ağırlık var mı. */
+  weightSum?: number;
+  weightOutside?: boolean;
 }
 
 export interface Bucket {
@@ -45,6 +48,55 @@ export function evenSplit(total: number, n: number): number[] {
   return arr.map((c) => c / 100);
 }
 
+/** Eğri ağırlıkları (n ay için, göreli). */
+export function curveWeights(kind: Exclude<CurveKind, 'custom'>, n: number): number[] {
+  if (n <= 0) return [];
+  if (n === 1) return [1];
+  const idx = Array.from({ length: n }, (_, i) => i);
+  if (kind === 'front') return idx.map((i) => n - i);
+  if (kind === 'back') return idx.map((i) => i + 1);
+  if (kind === 'bell') {
+    const mu = (n - 1) / 2;
+    const sigma = Math.max(n / 5, 0.6);
+    return idx.map((i) => Math.exp(-0.5 * ((i - mu) / sigma) ** 2));
+  }
+  const S = (t: number) => t * t * (3 - 2 * t);
+  return idx.map((i) => S((i + 1) / n) - S(i / n));
+}
+
+/** Toplamı ağırlıklara göre kuruş hassasiyetinde böler; yuvarlama farkı ağırlığı olan son aya eklenir. */
+export function weightedSplit(total: number, weights: number[]): number[] {
+  const n = weights.length;
+  if (!n) return [];
+  const sw = weights.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+  if (sw <= 0) return evenSplit(total, n);
+  const cents = Math.round(total * 100);
+  const parts = weights.map((w) => (w > 0 ? Math.round((cents * w) / sw) : 0));
+  let last = n - 1;
+  while (last > 0 && !(weights[last] > 0)) last--;
+  parts[last] += cents - parts.reduce((a, b) => a + b, 0);
+  return parts.map((c) => c / 100);
+}
+
+/** Göreli ağırlıkları yüzdeye çevirir (2 hane; toplam tam 100, fark son ağırlığa eklenir). */
+export function percentsOf(weights: number[]): number[] {
+  if (!weights.length) return [];
+  const s = weights.reduce((a, b) => a + (b > 0 ? b : 0), 0);
+  const w = s > 0 ? weights.map((x) => (x > 0 ? x : 0)) : curveWeights('bell', weights.length);
+  const sw = w.reduce((a, b) => a + b, 0);
+  const parts = w.map((x) => Math.round((x / sw) * 10000) / 100);
+  parts[parts.length - 1] = Math.round((100 - parts.slice(0, -1).reduce((a, b) => a + b, 0)) * 100) / 100;
+  return parts;
+}
+
+export const CURVE_LABEL: Record<CurveKind, string> = {
+  front: 'Ön yüklü eğri',
+  back: 'Arka yüklü eğri',
+  bell: 'Çan eğrisi (normal)',
+  s: 'S-eğrisi',
+  custom: 'Özel yüzdeler',
+};
+
 export function effectiveRate(p: Project, r: Resource | undefined): { rate: number; currency: Currency } {
   if (!r) return { rate: 0, currency: p.baseCurrency };
   const lt = p.laborTypes.find((x) => x.id === r.laborTypeId);
@@ -55,12 +107,17 @@ export function distributionMonths(p: Project, d: Distribution, ownerId: string,
   if (d.mode === 'even') {
     return d.end >= d.start ? monthsBetween(d.start, d.end) : [d.start];
   }
-  if (d.mode === 'task') {
+  if (d.mode === 'curve' && d.start && d.end) return d.end >= d.start ? monthsBetween(d.start, d.end) : [d.start];
+  if (d.mode === 'task' || d.mode === 'curve') {
     const sp = schedule.get(ownerId) ?? schedule.get(rootNode(p)?.id ?? '');
     if (sp) return monthsBetween(ymOf(sp.start), ymOf(sp.end));
     return [ymOf(p.startDate)];
   }
   return Object.keys(d.values).sort();
+}
+
+export function curveMonthWeights(d: Extract<Distribution, { mode: 'curve' }>, months: YearMonth[]): number[] {
+  return d.curve === 'custom' ? months.map((m) => Math.max(0, d.weights?.[m] ?? 0)) : curveWeights(d.curve, months.length);
 }
 
 export function distributeLine(p: Project, d: Distribution, ownerId: string, planned: number, schedule: Map<string, Span>): Record<YearMonth, number> {
@@ -70,7 +127,7 @@ export function distributeLine(p: Project, d: Distribution, ownerId: string, pla
     return out;
   }
   const months = distributionMonths(p, d, ownerId, schedule);
-  const parts = evenSplit(planned, months.length);
+  const parts = d.mode === 'curve' ? weightedSplit(planned, curveMonthWeights(d, months)) : evenSplit(planned, months.length);
   const out: Record<YearMonth, number> = {};
   months.forEach((m, i) => (out[m] = parts[i]));
   return out;
@@ -118,15 +175,26 @@ export function computeCosts(p: Project): CostResult {
     const ok = new Set(distributionMonths(p, { mode: 'task' }, ownerId, schedule));
     return Object.entries(monthly).some(([m, v]) => v && !ok.has(m));
   };
+  const weightInfo = (d: Distribution, ownerId: string): { weightSum?: number; weightOutside?: boolean } => {
+    if (d.mode !== 'curve' || d.curve !== 'custom') return {};
+    const ms = new Set(distributionMonths(p, d, ownerId, schedule));
+    let inSum = 0;
+    let outside = false;
+    for (const [m, w] of Object.entries(d.weights ?? {})) {
+      if (ms.has(m)) inSum += w;
+      else if (w) outside = true;
+    }
+    return { weightSum: Math.round(inSum * 100) / 100, weightOutside: outside };
+  };
   for (const l of p.laborLines) {
     const { planned, currency, rate } = laborLinePlanned(p, l);
     const monthly = distributeLine(p, l.distribution, l.ownerId, planned, schedule);
-    add({ id: l.id, kind: 'labor', ownerId: l.ownerId, currency, planned, monthly, distributed: sum(monthly), rate, outside: outsideTask(l.distribution, l.ownerId, monthly) });
+    add({ id: l.id, kind: 'labor', ownerId: l.ownerId, currency, planned, monthly, distributed: sum(monthly), rate, outside: outsideTask(l.distribution, l.ownerId, monthly), ...weightInfo(l.distribution, l.ownerId) });
   }
   for (const l of p.expenseLines) {
     const planned = expenseLinePlanned(l);
     const monthly = distributeLine(p, l.distribution, l.ownerId, planned, schedule);
-    add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly), outside: outsideTask(l.distribution, l.ownerId, monthly) });
+    add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly), outside: outsideTask(l.distribution, l.ownerId, monthly), ...weightInfo(l.distribution, l.ownerId) });
   }
   const set = new Set<YearMonth>();
   for (const lc of lines.values()) for (const m of Object.keys(lc.monthly)) set.add(m);

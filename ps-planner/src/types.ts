@@ -6,10 +6,18 @@ export type YearMonth = string;
 
 export type Calendar = 'work5' | 'cal7'; // iş günü (Pzt–Cum) | takvim günü
 
-/** Aylara dağıtım: görev tarihlerine göre otomatik, seçilen aralığa eşit, ya da elle aylık tutarlar. */
+/** Eğri türleri: ön yüklü, arka yüklü, çan (normal), S-eğrisi ve ay bazında elle girilen yüzde ağırlıkları. */
+export type CurveKind = 'front' | 'back' | 'bell' | 's' | 'custom';
+
+/**
+ * Aylara dağıtım: görev tarihlerine göre otomatik (eşit), seçilen aralığa eşit, eğri ile (ağırlıklı)
+ * ya da elle aylık tutarlar. 'curve' için start/end yoksa task/WBS tarih aralığı izlenir;
+ * 'custom' eğride weights ay bazında yüzde ağırlıklardır (toplam 100 olmalı, değilse oranlanır).
+ */
 export type Distribution =
   | { mode: 'task' }
   | { mode: 'even'; start: YearMonth; end: YearMonth }
+  | { mode: 'curve'; curve: CurveKind; start?: YearMonth; end?: YearMonth; weights?: Record<YearMonth, number> }
   | { mode: 'manual'; values: Record<YearMonth, number> };
 
 export interface LaborType {

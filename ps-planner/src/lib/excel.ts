@@ -1,5 +1,6 @@
 import * as XLSX from 'xlsx';
 import type {
+  CurveKind,
   Distribution,
   ExpenseLine,
   ExpenseType,
@@ -51,6 +52,8 @@ const C = { wbs: 0, name: 1, mat: 2, type: 3, dur: 4, durUnit: 5, work: 6, workU
 export const SHEET_MAIN = 'PS Tasarım';
 const SHEET_PLAN = 'Plan';
 const SHEET_DEPS = 'Bağımlılıklar';
+const SHEET_DIST = 'Dağıtım';
+const CURVE_CODE: Record<CurveKind, string> = { front: 'ÖN', back: 'ARKA', bell: 'ÇAN', s: 'S', custom: 'ÖZEL' };
 const SHEET_RES = 'Kaynaklar';
 const SHEET_LT = 'İşçilik Türleri';
 const SHEET_ET = 'Masraf Çeşitleri';
@@ -147,6 +150,12 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     });
   };
   const blank = (): Cell[] => new Array(FIRST_MONTH_COL).fill(null);
+  const distRows: Cell[][] = [['Satır no (PS Tasarım)', 'Yöntem', 'Eğri', 'İlk ay', 'Son ay', 'Ağırlıklar % (ay=yüzde;...)']];
+  const noteDist = (d: Distribution) => {
+    if (d.mode !== 'curve') return;
+    const w = d.curve === 'custom' ? Object.entries(d.weights ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([m, v]) => `${m}=${v}`).join(';') : '';
+    distRows.push([rows.length, 'Eğri', CURVE_CODE[d.curve], d.start ?? null, d.end ?? null, w || null]);
+  };
 
   const writeLines = (ownerId: string) => {
     for (const l of p.laborLines.filter((x) => x.ownerId === ownerId)) {
@@ -167,6 +176,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
       row[C.unit] = 'Saat';
       row[C.price] = lc?.rate ?? 0;
       rows.push([...row, ...monthCells(l.id)]);
+      noteDist(l.distribution);
     }
     for (const l of p.expenseLines.filter((x) => x.ownerId === ownerId)) {
       const row = blank();
@@ -182,6 +192,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
       row[C.unit] = l.unit;
       row[C.price] = l.unitPrice;
       rows.push([...row, ...monthCells(l.id)]);
+      noteDist(l.distribution);
     }
   };
 
@@ -231,6 +242,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     depRows.push([wbsCodeOf(a.parentId ?? ''), a.name, wbsCodeOf(b.parentId ?? ''), b.name, d.lag, d.type ?? 'FS']);
   }
   XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14, 16]), SHEET_DEPS);
+  if (distRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(distRows, [20, 10, 10, 10, 10, 60]), SHEET_DIST);
 
   const ltRows: Cell[][] = [['Kod', 'Tanım', 'Saatlik ücret', 'Para birimi']];
   for (const t of p.laborTypes) ltRows.push([t.code, t.name, t.hourlyRate, t.currency]);
@@ -325,6 +337,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
   const resources = new Map<string, Resource>();
   const expenseTypes = new Map<string, ExpenseType>();
   const rawMonthly = new Map<string, Record<YearMonth, number>>();
+  const rowOfLine = new Map<number, string>();
   const wbsStack: WbsNode[] = [];
   let root: WbsNode | undefined;
   let curWbs: WbsNode | undefined;
@@ -414,6 +427,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
       if (d !== undefined) line.sapDuration = d;
       p.laborLines.push(line);
       rawMonthly.set(line.id, monthly);
+      rowOfLine.set(ri + 2, line.id);
       return;
     }
     if (isExpense) {
@@ -438,6 +452,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
       if (qtyInTaskCol) line.qtyInTaskCol = true;
       p.expenseLines.push(line);
       rawMonthly.set(line.id, monthly);
+      rowOfLine.set(ri + 2, line.id);
       return;
     }
     // Task satırı
@@ -528,6 +543,42 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
   for (const l of p.laborLines) l.distribution = detectDistribution(rawMonthly.get(l.id) ?? {}, laborLinePlanned(p, l).planned);
   for (const l of p.expenseLines) l.distribution = detectDistribution(rawMonthly.get(l.id) ?? {}, expenseLinePlanned(l));
 
+  // Eğri ile dağıtılan satırlar (Dağıtım sayfası); aylıklar eşleşmezse elle kalır, doğrulama aşağıda
+  const curveRows = new Map<string, Distribution>();
+  const distSheet = findSheet(wb, SHEET_DIST);
+  if (distSheet) {
+    const byCode = new Map(Object.entries(CURVE_CODE).map(([k, v]) => [trKey(v), k as CurveKind]));
+    for (const r of sheetRows(distSheet).slice(1)) {
+      const id = rowOfLine.get(num(r[0]) ?? -1);
+      const curve = byCode.get(trKey(r[2]));
+      if (!id || !curve) continue;
+      const d: Distribution = { mode: 'curve', curve };
+      const a = parseMonthCell(r[3]);
+      const b = parseMonthCell(r[4]);
+      if (a && b) {
+        d.start = a;
+        d.end = b;
+      }
+      if (curve === 'custom') {
+        const w: Record<YearMonth, number> = {};
+        for (const part of str(r[5]).split(';')) {
+          const [m, v] = part.split('=');
+          const ym = parseMonthCell((m ?? '').trim());
+          const n = Number((v ?? '').trim().replace(',', '.'));
+          if (ym && Number.isFinite(n)) w[ym] = n;
+        }
+        d.weights = w;
+      }
+      curveRows.set(id, d);
+    }
+  }
+  const applyCurve = <T extends { id: string; distribution: Distribution }>(l: T) => {
+    const d = curveRows.get(l.id);
+    if (d) l.distribution = d;
+  };
+  p.laborLines.forEach(applyCurve);
+  p.expenseLines.forEach(applyCurve);
+
   // Task tarihleri: önce satırlardaki aylardan türet
   const planSheet = findSheet(wb, SHEET_PLAN);
   const planMap = new Map<string, Cell[]>();
@@ -598,6 +649,23 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
   const renumbered = renumber(p);
   const scheduled = p.autoSchedule ? applyDependencies(renumbered) : renumbered;
   const result = inheritTaskDates(scheduled);
+
+  // Eğri dağılımı Excel'deki aylıklarla uyuşmuyorsa (dosya elle değiştirilmiş) aylıkları koru
+  if (curveRows.size) {
+    const c0 = computeCosts(result);
+    const revert = <T extends { id: string; distribution: Distribution }>(ls: T[], planned: (l: T) => number): T[] =>
+      ls.map((l) => {
+        if (l.distribution.mode !== 'curve') return l;
+        const lc = c0.lines.get(l.id);
+        const raw = rawMonthly.get(l.id) ?? {};
+        const ms = new Set([...Object.keys(raw), ...Object.keys(lc?.monthly ?? {})]);
+        if ([...ms].every((m) => Math.abs((lc?.monthly[m] ?? 0) - (raw[m] ?? 0)) < 0.011)) return l;
+        warnings.push(`Satır ${[...rowOfLine].find(([, id]) => id === l.id)?.[0] ?? '?'}: eğri dağılımı Excel'deki aylık değerlerle uyuşmadığından aylık değerler elle girilmiş olarak korundu.`);
+        return { ...l, distribution: detectDistribution(raw, planned(l)) };
+      });
+    result.laborLines = revert(result.laborLines, (l) => laborLinePlanned(result, l).planned);
+    result.expenseLines = revert(result.expenseLines, (l) => expenseLinePlanned(l));
+  }
 
   // Uyarılar: plan tutarı ile aylık dağılım toplamı uyuşmuyorsa
   const cost = computeCosts(result);
