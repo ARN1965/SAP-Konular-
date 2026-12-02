@@ -5,7 +5,9 @@ import { exportToXlsx, exportTimesheetXlsx, importFromXlsx } from '../src/lib/ex
 import { computeCosts } from '../src/lib/calc';
 import {
   actualBase,
+  addTimesheetTask,
   computeActuals,
+  fillSuggestions,
   flatRows,
   isLocked,
   monthRows,
@@ -13,9 +15,12 @@ import {
   overrun,
   ownerRate,
   pasteHours,
+  plannedOwners,
+  plannedMonthlyHours,
   setHours,
   setLocked,
   setNote,
+  suggestHours,
   toggleHoliday,
 } from '../src/lib/timesheet';
 import { normalizeTimesheet } from '../src/lib/timesheet';
@@ -156,5 +161,96 @@ describe('Timesheet', () => {
     const wb = XLSX.read(exportToXlsx(p), { type: 'array' });
     expect(wb.SheetNames).not.toContain('Timesheet');
     expect(importFromXlsx(exportToXlsx(p)).project.timesheet ?? []).toHaveLength(0);
+  });
+});
+
+describe('Timesheet: günlük 8 saat önerisi ve yeni WBS/task', () => {
+  const mk = () => {
+    const p0 = base();
+    const rid = p0.resources[0].id;
+    // yalnız tek personele tek task: Work = 20 sa, 2026-03-02 (Pzt) başlar, 10 iş günü
+    let p: Project = { ...p0, laborLines: [], timesheet: [], holidays: [] };
+    const r = addTimesheetTask(p, { resourceId: rid, wbsId: p.nodes.find((n) => n.kind === 'wbs' && n.parentId)!.id, taskName: 'Deneme', start: '2026-03-02', end: '2026-03-13' });
+    if ('error' in r) throw new Error(r.error);
+    p = { ...r.project, laborLines: r.project.laborLines.map((l) => ({ ...l, workHours: 20 })) };
+    return { p, rid, owner: r.ownerId, cost: computeCosts(p) };
+  };
+
+  it('günde 8 saat önerir, hafta sonu/tatili atlar, plan saati bitince durur; toplamlara karışmaz', () => {
+    const { p, rid, owner, cost } = mk();
+    const q = toggleHoliday(p, '2026-03-04');
+    const s = suggestHours(q, cost.schedule, rid, '2026-03');
+    expect(s.get(`${owner}|2026-03-02`)).toBe(8);
+    expect(s.get(`${owner}|2026-03-03`)).toBe(8);
+    expect(s.has(`${owner}|2026-03-04`)).toBe(false); // tatil
+    expect(s.get(`${owner}|2026-03-05`)).toBe(4); // kalan 4 sa
+    expect(s.has(`${owner}|2026-03-06`)).toBe(false); // plan bitti
+    expect(s.has(`${owner}|2026-03-07`)).toBe(false);
+    expect(computeActuals(q).totalHours).toBe(0);
+  });
+
+  it('aynı gün birden çok task: günlük toplam 8’i aşmaz; saat/gün ayarı', () => {
+    const { p, rid, owner } = mk();
+    const wbs = p.nodes.find((n) => n.kind === 'wbs' && n.parentId)!.id;
+    const r = addTimesheetTask(p, { resourceId: rid, wbsId: wbs, taskName: 'İkinci', start: '2026-03-02', end: '2026-03-13' });
+    if ('error' in r) throw new Error(r.error);
+    const q = { ...r.project, laborLines: r.project.laborLines.map((l) => ({ ...l, workHours: 20 })) };
+    const s = suggestHours(q, computeCosts(q).schedule, rid, '2026-03');
+    const day = (d: string) => [...s].filter(([k]) => k.endsWith(d)).reduce((a, [, v]) => a + v, 0);
+    for (const d of ['2026-03-02', '2026-03-03', '2026-03-09']) expect(day(d)).toBeLessThanOrEqual(8 + 1e-9);
+    expect(day('2026-03-02')).toBe(8);
+    expect(s.get(`${owner}|2026-03-02`)).toBe(4);
+    const total = [...s.values()].reduce((a, b) => a + b, 0);
+    expect(total).toBeCloseTo(40, 5);
+    const s6 = suggestHours({ ...q, timesheetDayHours: 6 }, computeCosts(q).schedule, rid, '2026-03');
+    expect(day('2026-03-02')).toBe(8);
+    expect([...s6].filter(([k]) => k.endsWith('2026-03-02')).reduce((a, [, v]) => a + v, 0)).toBe(6);
+  });
+
+  it('öneri, ayın planlanan saatini aşmaz (uzun task\'ta o ayın planı) ve önceki aylarda girilenleri toplam plandan düşer', () => {
+    const { p, rid, owner } = setup();
+    const cost = computeCosts(p);
+    const mh = plannedMonthlyHours(p, cost.schedule, rid, owner);
+    const ym = Object.keys(mh).find((m) => mh[m] > 0)!;
+    const s = suggestHours(p, cost.schedule, rid, ym);
+    const tot = [...s].filter(([k]) => k.startsWith(owner)).reduce((a, [, v]) => a + v, 0);
+    expect(tot).toBeCloseTo(Math.round(mh[ym] * 100) / 100, 2);
+    expect([...s.values()].every((v) => v <= 8 + 1e-9)).toBe(true);
+  });
+
+  it('plana göre doldur: gerçek girişe çevirir, mevcutları korur/ezer, kilitli ayda yapmaz', () => {
+    const { p, rid, owner, cost } = mk();
+    let q = setHours(p, rid, owner, '2026-03-02', 3);
+    const keep = fillSuggestions(q, cost.schedule, rid, '2026-03');
+    expect(keep.project.timesheet!.find((e) => e.date === '2026-03-02')!.hours).toBe(3);
+    expect(computeActuals(keep.project).totalHours).toBeCloseTo(20, 5); // 3 + öneriler = plan saati
+    const over = fillSuggestions(q, cost.schedule, rid, '2026-03', { overwrite: true });
+    expect(over.replaced).toBe(1);
+    expect(over.project.timesheet!.find((e) => e.date === '2026-03-02')!.hours).toBe(8);
+    expect(computeActuals(over.project).totalHours).toBeCloseTo(20, 5);
+    q = setLocked(p, rid, '2026-03', true);
+    expect(fillSuggestions(q, cost.schedule, rid, '2026-03').project).toBe(q);
+  });
+
+  it('Timesheet’ten yeni WBS+task: kod otomatik, işçilik satırı atanır, rozet, Excel gidiş-dönüş', () => {
+    const p0 = base();
+    const rid = p0.resources[0].id;
+    const parent = p0.nodes.find((n) => n.kind === 'wbs' && n.parentId)!.id;
+    const r = addTimesheetTask(p0, { resourceId: rid, parentWbsId: parent, newWbsName: 'Yeni Paket', taskName: 'Yeni İş', start: '2026-03-02', end: '2026-03-06' });
+    if ('error' in r) throw new Error(r.error);
+    const wbs = r.project.nodes.find((n) => n.id === r.wbsId)!;
+    expect(wbs.kind === 'wbs' && wbs.code).toBeTruthy();
+    expect(wbs.parentId).toBe(parent);
+    const t = r.project.nodes.find((n) => n.id === r.ownerId)!;
+    expect(t.kind === 'task' && t.fromTimesheet).toBe(true);
+    expect(r.workHours).toBe(40);
+    expect(r.project.laborLines.some((l) => l.ownerId === r.ownerId && l.resourceId === rid && l.workHours === 40)).toBe(true);
+    expect(plannedOwners(r.project, rid).has(r.ownerId)).toBe(true);
+    expect('error' in addTimesheetTask(p0, { resourceId: rid, wbsId: parent, taskName: ' ', start: '2026-03-02', end: '2026-03-06' })).toBe(true);
+    expect('error' in addTimesheetTask(p0, { resourceId: rid, wbsId: parent, taskName: 'x', start: '2026-03-06', end: '2026-03-02' })).toBe(true);
+    const back = importFromXlsx(exportToXlsx({ ...r.project, timesheetDayHours: 7 })).project;
+    const bt = back.nodes.find((n) => n.kind === 'task' && n.name === 'Yeni İş')!;
+    expect(bt.kind === 'task' && bt.fromTimesheet).toBe(true);
+    expect(back.timesheetDayHours).toBe(7);
   });
 });

@@ -64,6 +64,8 @@ export interface TaskNode extends NodeBase {
   progress: number; // 0..100
   /** Plan tablosunda task'ın altındaki işçilik/masraf satırlarını gizler. */
   collapsed?: boolean;
+  /** Task Timesheet ekranından eklendi (rozet göstermek için). */
+  fromTimesheet?: boolean;
 }
 
 export type PlanNode = WbsNode | TaskNode;
@@ -141,6 +143,8 @@ export interface Project {
   timesheetLocks?: string[];
   /** Günlük saat üst limiti (aşılınca uyarı); varsayılan 12. */
   timesheetLimit?: number;
+  /** "Plana göre doldur" için günlük saat (varsayılan 8). */
+  timesheetDayHours?: number;
   /** Resmi tatil günleri (timesheet ekranında işaretlenir). */
   holidays?: ISODate[];
   /** Excel aylık sütun aralığı (içe aktarılan başlıklar). */

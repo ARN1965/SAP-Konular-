@@ -221,7 +221,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     }
   };
 
-  const planRows: Cell[][] = [['WBS kodu', 'Task adı', 'Başlangıç', 'Süre (iş günü)', 'İlerleme %', 'Task tipi']];
+  const planRows: Cell[][] = [['WBS kodu', 'Task adı', 'Başlangıç', 'Süre (iş günü)', 'İlerleme %', 'Task tipi', 'Kaynak']];
   const walk = (parentId: string | null) => {
     for (const n of idx.get(parentId) ?? []) {
       if (n.kind === 'wbs') {
@@ -242,7 +242,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
         const wc = wbsCodeOf(n.parentId ?? '');
         const key = planKey(wc, n.name);
         planKeys.set(n.id, key);
-        planRows.push([wc, n.name, n.start, n.durationDays, n.progress, n.taskType === 'expense' ? 'Masraf' : 'İşçilik']);
+        planRows.push([wc, n.name, n.start, n.durationDays, n.progress, n.taskType === 'expense' ? 'Masraf' : 'İşçilik', n.fromTimesheet ? 'Timesheet' : '']);
       }
     }
   };
@@ -257,7 +257,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, SHEET_MAIN);
 
-  XLSX.utils.book_append_sheet(wb, sheetFromRows(planRows, [14, 32, 12, 14, 11, 10]), SHEET_PLAN);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(planRows, [14, 32, 12, 14, 11, 10, 10]), SHEET_PLAN);
 
   const depRows: Cell[][] = [['Öncül WBS', 'Öncül task', 'Ardıl WBS', 'Ardıl task', 'Gecikme (gün)', 'Tür (FS/SS/FF/SF)']];
   for (const d of p.dependencies) {
@@ -300,6 +300,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   }
   for (const h of p.holidays ?? []) tsSetRows.push(['Tatil', isoToExcelSerial(h), '']);
   tsSetRows.push(['Günlük limit', limitOf(p), '']);
+  if (p.timesheetDayHours !== undefined) tsSetRows.push(['Saat/gün', p.timesheetDayHours, '']);
   if (flatRows(p).length || tsSetRows.length > 2 || p.timesheetLimit !== undefined) {
     XLSX.utils.book_append_sheet(wb, timesheetSheet(p), SHEET_TS);
     XLSX.utils.book_append_sheet(wb, sheetFromRows(tsSetRows, [16, 24, 12]), SHEET_TS_SET);
@@ -651,6 +652,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
       n.start = start;
       n.durationDays = Math.max(1, Math.round(num(plan[3]) ?? 1));
       n.progress = Math.min(100, Math.max(0, num(plan[4]) ?? 0));
+      if (trKey(plan[6]) === 'timesheet') n.fromTimesheet = true;
     } else {
       n.start = normalizeStart(sorted.length ? firstOfMonth(sorted[0]) : cursor, p.calendar);
       const lineDur = p.laborLines.find((l) => l.ownerId === n.id && l.sapDuration !== undefined)?.sapDuration;
@@ -723,6 +725,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
           const d = parseDateCell(r[1]);
           if (d) p.holidays = [...(p.holidays ?? []), d];
         } else if (k === 'gunluk limit' && num(r[1]) !== undefined) p.timesheetLimit = num(r[1]);
+        else if (k === 'saat/gun' && num(r[1]) !== undefined) p.timesheetDayHours = num(r[1]);
       }
   }
 

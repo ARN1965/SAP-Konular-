@@ -186,6 +186,16 @@ table.tstable td.ts-sum {
   background: #e3f4ea;
   color: var(--ok);
 }
+.badge.ts-new {
+  background: #e4edfb;
+  color: var(--accent, #2f6fd6);
+  margin-left: 4px;
+}
+table.tstable input.cell.ts-sug::placeholder,
+.ts-sug-text {
+  color: #8a97ab;
+  font-style: italic;
+}
 svg.spark rect {
   fill: var(--accent, #2f6fd6);
 }

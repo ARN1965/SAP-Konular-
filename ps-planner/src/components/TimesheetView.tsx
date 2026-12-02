@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
+import { addTimesheetTask, dayHoursOf, fillSuggestions, suggestHours } from '../lib/timesheet';
 import { useStore } from '../store';
 import { addMonths, formatDateTR, fromDayNum, lastOfMonth, firstOfMonth, monthLabel, todayISO, toDayNum, weekday, ymOf } from '../lib/dates';
-import { flatten } from '../lib/tree';
+import { flatten, getNode } from '../lib/tree';
 import {
   computeActuals,
   entriesOf,
@@ -22,7 +23,7 @@ import {
 import { exportTimesheetXlsx } from '../lib/excel';
 import { nodePath } from './shared';
 import { useGridNav } from './gridNav';
-import { Btn, Empty, NumCell, SelectCell, TextCell, downloadBlob, fmt, parseNum, safeFileName } from './ui';
+import { Btn, DateCell, Empty, Modal, NumCell, SelectCell, TextCell, downloadBlob, fmt, parseNum, safeFileName } from './ui';
 
 const DAY_NAMES = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -30,7 +31,7 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 const fmtH = (v: number) => (v ? String(Math.round(v * 100) / 100).replace('.', ',') : '');
 
 /** Saat hücresi: boş = 0; Excel gibi yazılıp Enter/Tab ile onaylanır. */
-function HourCell(props: { value: number; disabled?: boolean; className?: string; title?: string; ownerId: string; date: string; onCommit: (v: number) => void }) {
+function HourCell(props: { value: number; suggest?: number; onDismiss?: () => void; disabled?: boolean; className?: string; title?: string; ownerId: string; date: string; onCommit: (v: number) => void }) {
   const [v, setV] = useState(fmtH(props.value));
   const [focused, setFocused] = useState(false);
   if (!focused && v !== fmtH(props.value)) setV(fmtH(props.value));
@@ -43,12 +44,16 @@ function HourCell(props: { value: number; disabled?: boolean; className?: string
       return;
     }
     if (n !== props.value) props.onCommit(n);
-    else setV(fmtH(props.value));
+    else {
+      setV(fmtH(props.value));
+      if (n === 0 && props.suggest && t !== '') props.onDismiss?.();
+    }
   };
   return (
     <input
-      className={`cell num ${props.className ?? ''}`}
+      className={`cell num ${props.suggest && !v ? 'ts-sug ' : ''}${props.className ?? ''}`}
       value={v}
+      placeholder={props.suggest && !props.disabled ? fmtH(props.suggest) : undefined}
       disabled={props.disabled}
       title={props.title}
       inputMode="decimal"
@@ -81,6 +86,9 @@ export function TimesheetView() {
   const [extra, setExtra] = useState<string[]>([]);
   const [addPick, setAddPick] = useState('');
   const [sel, setSel] = useState<{ ownerId: string; date: string } | null>(null);
+  const [showSug, setShowSug] = useState(true);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [newTask, setNewTask] = useState<{ wbsId: string; newWbs: boolean; wbsName: string; name: string; start: string; end: string } | null>(null);
 
   const actuals = useMemo(() => computeActuals(project), [project]);
   const tree = useMemo(() => flatten(project, true), [project]);
@@ -109,6 +117,13 @@ export function TimesheetView() {
     for (const e of entriesOf(project)) if (e.resourceId === resourceId) m.set(`${e.ownerId}|${e.date}`, e.hours);
     return m;
   }, [project, resourceId]);
+
+  const dayHours = dayHoursOf(project);
+  const suggestions = useMemo(() => {
+    if (!resourceId || !showSug || locked) return new Map<string, number>();
+    return suggestHours(project, cost.schedule, resourceId, ym, { skip: new Set(dismissed) });
+  }, [project, cost.schedule, resourceId, ym, showSug, locked, dismissed]);
+  const suggestedTotal = [...suggestions.values()].reduce((a, b) => a + b, 0);
 
   const { tbodyRef, tableProps } = useGridNav({
     rowCount: rows.length,
@@ -141,6 +156,40 @@ export function TimesheetView() {
   const cur = resource ? ownerRate(project, resource.id, rows[0]?.ownerId ?? '').currency : project.baseCurrency;
   const totalCost = rows.reduce((a, r) => a + r.cost, 0);
 
+  const fillPlan = () => {
+    const hasReal = rows.some((r) => !r.offPlan && days.some((d) => hoursMap.has(`${r.ownerId}|${d}`)));
+    let overwrite = false;
+    if (hasReal) overwrite = window.confirm('Bu ayda planlı satırlarda girilmiş saatler var.\nTamam = mevcut girişlerin ÜZERİNE YAZ (plana göre yeniden doldur)\nİptal = yalnızca boş günleri doldur');
+    const r = fillSuggestions(project, cost.schedule, resourceId, ym, { skip: new Set(dismissed), overwrite });
+    update(() => r.project);
+    setDismissed([]);
+    notify(
+      r.applied
+        ? `Plana göre ${r.applied} gün dolduruldu (günlük ${dayHours} sa).${r.replaced ? ` ${r.replaced} mevcut giriş değiştirildi.` : ''}`
+        : 'Doldurulacak öneri yok (plan saati bitmiş, tatil/hafta sonu veya gün dolu).',
+    );
+  };
+  const openNewTask = () => {
+    const f = firstOfMonth(ym);
+    setNewTask({ wbsId: tree.find((r) => r.node.kind === 'wbs' && r.node.parentId !== null)?.node.id ?? tree[0]?.node.id ?? '', newWbs: false, wbsName: '', name: '', start: f, end: fromDayNum(toDayNum(f) + 4) });
+  };
+  const saveNewTask = () => {
+    if (!newTask) return;
+    const res = addTimesheetTask(project, {
+      resourceId,
+      wbsId: newTask.wbsId,
+      newWbsName: newTask.newWbs ? newTask.wbsName : undefined,
+      parentWbsId: newTask.wbsId,
+      taskName: newTask.name,
+      start: newTask.start,
+      end: newTask.end,
+    });
+    if ('error' in res) return notify(res.error);
+    update(() => res.project);
+    setNewTask(null);
+    setMonthPick(ymOf(newTask.start));
+    notify(`${newTask.newWbs ? 'Yeni WBS ve task' : 'Yeni task'} plana eklendi ve ${resource?.name} personeline atandı (plan: ${fmtH(res.workHours)} sa). Plan, Gantt, PS tablosu ve Maliyet ekranlarında görünür.`);
+  };
   const goMonth = (n: number) => setMonthPick(addMonths(ym, n));
   const addOffPlan = () => {
     if (!addPick || !resourceId) return;
@@ -333,6 +382,27 @@ export function TimesheetView() {
           + Plan dışı task ekle
         </Btn>
         <span className="sep" />
+        <span title="Plana göre doldur ve soluk öneriler bu günlük saatle hesaplanır">Saat/gün:</span>
+        <div style={{ width: 56 }}>
+          <NumCell value={dayHours} min={1} max={24} onCommit={(v) => update((p) => ({ ...p, timesheetDayHours: v }))} />
+        </div>
+        <Btn kind="primary" disabled={locked} onClick={fillPlan} title="Planlı task'ların tarih aralığındaki iş günlerine (hafta sonu/tatil hariç) günlük saat yazar; plan saati bitince durur">
+          Plana göre doldur ({fmtH(dayHours)} sa/gün)
+        </Btn>
+        <Btn
+          onClick={() => {
+            setShowSug((s) => !s);
+            setDismissed([]);
+          }}
+          title="Soluk (kaydedilmemiş) önerileri gizle/göster"
+        >
+          {showSug ? 'Önerileri temizle' : 'Önerileri göster'}
+        </Btn>
+        <span className="sep" />
+        <Btn disabled={locked} onClick={openNewTask} title="Planda olmayan yeni bir WBS ve/veya task oluşturur, bu personele atar">
+          + Yeni WBS / task
+        </Btn>
+        <span className="sep" />
         <Btn onClick={() => doExport(true, resourceId)} title="Bu personelin bu ayki kayıtları (CATS düz listesi)">
           ⬇ Excel'e aktar
         </Btn>
@@ -343,6 +413,12 @@ export function TimesheetView() {
           <div className="v">{fmtH(monthTotal) || '0'} sa</div>
           <div className="l">{monthLabel(ym)} toplamı (planlanan {fmtH(plannedMonth) || '0'} sa)</div>
         </div>
+        {suggestedTotal > 0 && (
+          <div className="kpi">
+            <div className="v ts-sug-text">{fmtH(suggestedTotal)} sa</div>
+            <div className="l">Öneri (soluk hücreler, henüz kaydedilmedi; toplamlara dahil değil)</div>
+          </div>
+        )}
         <div className="kpi">
           <div className="v">
             {fmt(monthCost)} {cur}
@@ -408,6 +484,11 @@ export function TimesheetView() {
                           Plan dışı
                         </span>
                       )}
+                      {(getNode(project, r.ownerId) as { fromTimesheet?: boolean } | undefined)?.fromTimesheet && (
+                        <span className="badge ts-new" title="Bu task Timesheet ekranından plana eklendi">
+                          Timesheet'ten eklendi
+                        </span>
+                      )}
                     </td>
                     {days.map((d) => {
                       const n = toDayNum(d);
@@ -418,6 +499,8 @@ export function TimesheetView() {
                         <td key={d} className={`num ts-c ${wk ? 'ts-wk' : ''} ${isHoliday(project, d) ? 'ts-hol' : ''} ${out ? 'ts-out' : ''}`}>
                           <HourCell
                             value={v}
+                            suggest={v === 0 ? suggestions.get(`${r.ownerId}|${d}`) : undefined}
+                            onDismiss={() => setDismissed((x) => [...x, `${r.ownerId}|${d}`])}
                             disabled={locked}
                             ownerId={r.ownerId}
                             date={d}
@@ -477,9 +560,48 @@ export function TimesheetView() {
         <span className="sep" />
         <span className="muted">
           <span className="legend ts-wk">&nbsp;</span> hafta sonu <span className="legend ts-hol">&nbsp;</span> tatil <span className="legend ts-out">&nbsp;</span> plan tarihi dışı <span className="legend ts-high">&nbsp;</span> kapasite aşımı{' '}
-          <span className="legend ts-over">&nbsp;</span> günlük limit aşımı
+          <span className="legend ts-over">&nbsp;</span> günlük limit aşımı <i className="ts-sug-text">soluk italik = öneri (kaydedilmedi)</i>
         </span>
       </div>
+      {newTask && (
+        <Modal
+          title="Yeni WBS / task (Timesheet'ten)"
+          onClose={() => setNewTask(null)}
+          width={520}
+          footer={
+            <>
+              <Btn onClick={() => setNewTask(null)}>Vazgeç</Btn>
+              <Btn kind="primary" onClick={saveNewTask}>
+                Ekle
+              </Btn>
+            </>
+          }
+        >
+          <div className="form-grid" style={{ display: 'grid', gridTemplateColumns: '130px 1fr', gap: 8, alignItems: 'center' }}>
+            <span>{newTask.newWbs ? 'Üst WBS' : 'WBS'}</span>
+            <SelectCell value={newTask.wbsId} options={tree.filter((r) => r.node.kind === 'wbs').map((r) => ({ value: r.node.id, label: `${'\u2003'.repeat(r.depth)}${nodePath(project, r.node.id)}` }))} onChange={(v) => setNewTask({ ...newTask, wbsId: v })} />
+            <span />
+            <label>
+              <input type="checkbox" checked={newTask.newWbs} onChange={(e) => setNewTask({ ...newTask, newWbs: e.target.checked })} /> Yeni WBS oluştur (seçili WBS'in altına; kod otomatik)
+            </label>
+            {newTask.newWbs && (
+              <>
+                <span>Yeni WBS adı</span>
+                <TextCell value={newTask.wbsName} placeholder="WBS adı" onCommit={(v) => setNewTask((s) => s && { ...s, wbsName: v })} />
+              </>
+            )}
+            <span>Task adı</span>
+            <TextCell value={newTask.name} placeholder="Task adı" onCommit={(v) => setNewTask((s) => s && { ...s, name: v })} />
+            <span>Başlangıç</span>
+            <DateCell value={newTask.start} onCommit={(v) => setNewTask((s) => s && { ...s, start: v, end: s.end < v ? v : s.end })} />
+            <span>Bitiş</span>
+            <DateCell value={newTask.end} onCommit={(v) => setNewTask((s) => s && { ...s, end: v })} />
+          </div>
+          <p className="muted" style={{ marginTop: 10 }}>
+            Task tipi İşçilik; {resource?.name} personeline atanır, plan saati = iş günü × {fmtH(dayHours)} sa. Task planın tek veri modeline eklenir (Plan, Gantt, PS tablosu, Maliyet) ve bu ekranda hemen girilebilir satır olarak gelir.
+          </p>
+        </Modal>
+      )}
     </div>
   );
 }
