@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { DependencyType, TaskNode } from '../types';
 import { useStore } from '../store';
-import { addDays, fromDayNum, isWorkday, monthShort, normalizeStart, todayISO, toDayNum, workdaysBetween } from '../lib/dates';
+import { addDays, firstOfMonth, fromDayNum, isWorkday, lastOfMonth, monthShort, normalizeStart, todayISO, toDayNum, workdaysBetween } from '../lib/dates';
 import { addDependency } from '../lib/tree';
 import { DEP_LABEL, isViolated } from '../lib/schedule';
+import { computeActuals } from '../lib/timesheet';
+import { fmt } from './ui';
 import { DepPopover } from './DepEditor';
 import type { PlanRow } from '../lib/planRows';
 
@@ -92,6 +94,7 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
   const [hover, setHover] = useState<{ id: string; side: Side } | null>(null);
   const [depPop, setDepPop] = useState<{ id: string; x: number; y: number } | null>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const actuals = useMemo(() => computeActuals(project), [project]);
   const hdr = headerCells(range, zoom, ppd);
   const x = (iso: string) => (toDayNum(iso) - range.t0) * ppd;
   const rowIndex = new Map(rows.flatMap((r, i) => (r.type === 'node' ? [[r.node.id, i] as [string, number]] : [])));
@@ -293,6 +296,66 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
               {w > 70 && <span className="g-label">{n.name}</span>}
             </div>
           );
+        })}
+        {rows.map((r, i) => {
+          if (r.type === 'node') return null;
+          const sp = cost.schedule.get(r.ownerId);
+          if (!sp) return null;
+          const left = x(sp.start);
+          const w = Math.max(ppd, (toDayNum(sp.end) - toDayNum(sp.start) + 1) * ppd);
+          const top = barY(i) + 9;
+          if (r.type === 'labor') {
+            const l = r.line;
+            const res = project.resources.find((q) => q.id === l.resourceId);
+            const work = project.laborLines.filter((q) => q.resourceId === l.resourceId && q.ownerId === l.ownerId).reduce((a, q) => a + q.workHours, 0);
+            const act = actuals.byResOwner.get(`${l.resourceId}|${l.ownerId}`)?.hours ?? 0;
+            const pct = work > 0 ? Math.min(100, (act / work) * 100) : 0;
+            const label = `${res?.name ?? '—'} · ${fmt(l.workHours, 1)} sa`;
+            return (
+              <div
+                key={r.key}
+                className={`g-lbar labor ${selectedLineId === l.id ? 'sel' : ''}`}
+                style={{ left, width: w, top }}
+                title={`${label}\n${sp.start} → ${sp.end} (task tarihlerini izler, burada değiştirilemez)\nGerçekleşen: ${fmt(act, 1)} sa (%${Math.round(pct)})`}
+                onMouseDown={() => selectLine(l.id, r.ownerId)}
+              >
+                <div className="g-lbar-fill" style={{ width: `${pct}%` }} />
+                <span className="g-lbar-t">{w > 60 ? label : ''}</span>
+              </div>
+            );
+          }
+          const l = r.line;
+          const lc = cost.lines.get(l.id);
+          const text = `${l.name || l.materialDesc || l.expenseCode || 'Masraf'} · ${fmt(lc?.planned ?? 0, 0)} ${l.currency}`;
+          return (
+            <div
+              key={r.key}
+              className={`g-lbar expense ${selectedLineId === l.id ? 'sel' : ''}`}
+              style={{ left, width: w, top }}
+              title={`${text}\n${sp.start} → ${sp.end} (task tarihlerini izler, burada değiştirilemez)`}
+              onMouseDown={() => selectLine(l.id, r.ownerId)}
+            >
+              <span className="g-lbar-t">{w > 60 ? text : ''}</span>
+            </div>
+          );
+        })}
+        {rows.map((r, i) => {
+          if (r.type !== 'expense') return null;
+          const sp = cost.schedule.get(r.ownerId);
+          const lc = cost.lines.get(r.line.id);
+          if (!sp || !lc) return null;
+          return Object.entries(lc.monthly)
+            .filter(([, v]) => v)
+            .map(([ym, v]) => {
+              const ms = toDayNum(firstOfMonth(ym));
+              const me = toDayNum(lastOfMonth(ym));
+              const a = Math.max(ms, toDayNum(sp.start));
+              const b = Math.min(me, toDayNum(sp.end));
+              const mid = a <= b ? (a + b) / 2 : (ms + me) / 2;
+              return (
+                <span key={`${r.key}-${ym}`} className="g-mark" style={{ left: (mid - range.t0) * ppd + ppd / 2 - 4, top: barY(i) + 11 }} title={`${ym}: ${fmt(v)} ${r.line.currency}`} />
+              );
+            });
         })}
       </div>
       {depPop && <DepPopover depId={depPop.id} x={depPop.x} y={depPop.y} onClose={() => setDepPop(null)} />}
