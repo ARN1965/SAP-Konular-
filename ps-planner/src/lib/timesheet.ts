@@ -305,8 +305,6 @@ export function flatRows(p: Project, filter?: { month?: YearMonth; resourceId?: 
   );
 }
 
-const STEP = 0.25;
-
 export interface SuggestOptions {
   /** `${ownerId}|${date}` — kullanıcının "0" dediği (öneri istemediği) günler. */
   skip?: Set<string>;
@@ -314,79 +312,77 @@ export interface SuggestOptions {
   overwrite?: boolean;
 }
 
+export interface SuggestResult {
+  /** `${ownerId}|${date}` → saat (yalnızca seçili ay). */
+  hours: Map<string, number>;
+  /** Task bitişine kadar yerleştirilemeyen plan saati (ownerId → saat). */
+  shortfall: Map<string, number>;
+}
+
 /**
- * Plana göre günlük saat önerisi (kaydedilmez). Task tarih aralığındaki iş günlerine (hafta sonu/tatil hariç)
- * günlük `dayHoursOf(p)` saat dağıtılır; aynı gün birden çok task aktifse kalan plan saatiyle orantılı paylaşılır,
- * günlük toplam üst sınırı aşmaz. Her task için seçili ayın planlanan saati (aylık dağılım) bütçedir; bütçe bitince
- * (veya toplam planın kalanı bitince) durur. Gerçek girişler hem günlük kapasiteden hem bütçeden düşülür. Anahtar: `${ownerId}|${date}` (yalnızca seçili ay).
+ * Plana göre günlük saat önerisi (kaydedilmez). Her task için başlangıçtan itibaren her iş gününe (hafta sonu/tatil
+ * hariç) günlük `dayHoursOf(p)` saat konur; kaynağın task'taki TOPLAM Work saati dolunca durur, toplam aşılmaz
+ * (150 sa → 18 gün×8 + 6). Aylık dağılım kısıt değildir; sürekli takvimden seçili ayın günleri alınır.
+ * Aynı gün birden çok task aktifse gün toplamı günlük saati aşmaz: önce başlangıcı erken olan task doldurulur.
+ * Gerçek girişler kalan Work'ten ve günlük kapasiteden düşülür. Task bitişine kadar sığmayan saat `shortfall`'dadır.
  */
-export function suggestHours(p: Project, schedule: Map<string, Span>, resourceId: string, ym: YearMonth, opts: SuggestOptions = {}): Map<string, number> {
-  const out = new Map<string, number>();
+export function suggestPlan(p: Project, schedule: Map<string, Span>, resourceId: string, ym: YearMonth, opts: SuggestOptions = {}): SuggestResult {
+  const hours = new Map<string, number>();
+  const shortfall = new Map<string, number>();
   const planned = plannedOwners(p, resourceId);
   const cap0 = dayHoursOf(p);
-  const last = toDayNum(lastOfMonth(ym));
-  const monthStart = toDayNum(firstOfMonth(ym));
-  const real = new Map<string, number>();
   const realDay = new Map<string, number>();
-  const before = new Map<string, number>();
+  const real = new Set<string>();
+  const realTotal = new Map<string, number>();
   for (const e of entriesOf(p)) {
     if (e.resourceId !== resourceId) continue;
     if (opts.overwrite && ymOf(e.date) === ym && planned.has(e.ownerId)) continue;
-    const d = toDayNum(e.date);
-    if (d > last) continue;
-    if (d < monthStart) {
-      before.set(e.ownerId, (before.get(e.ownerId) ?? 0) + e.hours);
-      continue;
-    }
-    real.set(`${e.ownerId}|${e.date}`, e.hours);
+    real.add(`${e.ownerId}|${e.date}`);
     realDay.set(e.date, (realDay.get(e.date) ?? 0) + e.hours);
+    realTotal.set(e.ownerId, (realTotal.get(e.ownerId) ?? 0) + e.hours);
   }
-  // Ay bütçesi: o ayın planlanan saati, toplam plandan önceki aylarda girilenler düşülmüş kalanı aşamaz.
   const owners: { id: string; rem: number; s: number; e: number }[] = [];
   for (const [id, plan] of planned) {
     const sp = schedule.get(id);
-    if (!sp || plan <= 0) continue;
-    const monthPlan = round2(plannedMonthlyHours(p, schedule, resourceId, id)[ym] ?? 0);
-    const rem = Math.min(monthPlan, plan - (before.get(id) ?? 0));
-    if (rem <= 1e-9) continue;
-    owners.push({ id, rem, s: toDayNum(sp.start), e: toDayNum(sp.end) });
+    if (!sp) continue;
+    owners.push({ id, rem: plan - (realTotal.get(id) ?? 0), s: toDayNum(sp.start), e: toDayNum(sp.end) });
   }
-  if (!owners.length) return out;
-  for (let d = monthStart; d <= last; d++) {
-    const date = fromDayNum(d);
-    for (const o of owners) o.rem -= real.get(`${o.id}|${date}`) ?? 0;
+  if (!owners.length) return { hours, shortfall };
+  owners.sort((a, b) => a.s - b.s || a.e - b.e);
+  const ymStart = toDayNum(firstOfMonth(ym));
+  const ymEnd = toDayNum(lastOfMonth(ym));
+  const from = Math.min(...owners.map((o) => o.s));
+  const to = Math.max(...owners.map((o) => o.e));
+  for (let d = from; d <= to; d++) {
     const wd = weekday(d);
+    const date = fromDayNum(d);
     if (wd === 0 || wd === 6 || isHoliday(p, date)) continue;
-    const cap = cap0 - (realDay.get(date) ?? 0);
-    const active = owners.filter((o) => d >= o.s && d <= o.e && o.rem > 1e-9 && !real.has(`${o.id}|${date}`) && !opts.skip?.has(`${o.id}|${date}`));
-    if (cap <= 1e-9 || !active.length) continue;
-    const w = active.reduce((a, o) => a + o.rem, 0);
-    const give = new Map<string, number>();
-    if (cap >= w - 1e-9) active.forEach((o) => give.set(o.id, o.rem));
-    else {
-      const shares = active.map((o) => ({ o, share: (cap * o.rem) / w }));
-      let left = cap;
-      for (const x of shares) {
-        const q = Math.floor(x.share / STEP + 1e-9) * STEP;
-        give.set(x.o.id, q);
-        left -= q;
-      }
-      for (const x of [...shares].sort((a, b) => b.share - (give.get(b.o.id) ?? 0) - (a.share - (give.get(a.o.id) ?? 0)))) {
-        if (left < 1e-9) break;
-        const add = Math.min(STEP, left, x.o.rem - (give.get(x.o.id) ?? 0));
-        if (add <= 1e-9) continue;
-        give.set(x.o.id, (give.get(x.o.id) ?? 0) + add);
-        left -= add;
-      }
-    }
-    for (const o of active) {
-      const g = round2(give.get(o.id) ?? 0);
+    let cap = cap0 - (realDay.get(date) ?? 0);
+    for (const o of owners) {
+      if (cap <= 1e-9) break;
+      const key = `${o.id}|${date}`;
+      if (d < o.s || d > o.e || o.rem <= 1e-9 || real.has(key) || opts.skip?.has(key)) continue;
+      const g = round2(Math.min(cap, o.rem));
       if (g <= 0) continue;
-      o.rem -= g;
-      if (ymOf(date) === ym) out.set(`${o.id}|${date}`, g);
+      o.rem = round2(o.rem - g);
+      cap -= g;
+      if (d >= ymStart && d <= ymEnd) hours.set(key, g);
     }
   }
-  return out;
+  for (const o of owners) if (o.rem > 1e-9) shortfall.set(o.id, round2(o.rem));
+  return { hours, shortfall };
+}
+
+export function suggestHours(p: Project, schedule: Map<string, Span>, resourceId: string, ym: YearMonth, opts: SuggestOptions = {}): Map<string, number> {
+  return suggestPlan(p, schedule, resourceId, ym, opts).hours;
+}
+
+/** Açılış ayı: bugün personelin planlı bir task'ının aralığındaysa bugünün ayı, değilse en erken planlı başlangıç ayı. */
+export function defaultMonthFor(p: Project, schedule: Map<string, Span>, resourceId: string, today: ISODate): YearMonth | null {
+  const spans = [...plannedOwners(p, resourceId).keys()].map((id) => schedule.get(id)).filter((s): s is Span => !!s);
+  if (!spans.length) return null;
+  if (spans.some((s) => s.start <= today && today <= s.end)) return ymOf(today);
+  return ymOf(spans.map((s) => s.start).sort()[0]);
 }
 
 export interface FillResult {

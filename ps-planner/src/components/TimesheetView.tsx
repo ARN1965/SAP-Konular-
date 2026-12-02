@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { addTimesheetTask, dayHoursOf, fillSuggestions, suggestHours } from '../lib/timesheet';
+import { addTimesheetTask, dayHoursOf, defaultMonthFor, fillSuggestions, suggestPlan } from '../lib/timesheet';
 import { useStore } from '../store';
 import { addMonths, formatDateTR, fromDayNum, lastOfMonth, firstOfMonth, monthLabel, todayISO, toDayNum, weekday, ymOf } from '../lib/dates';
 import { flatten, getNode } from '../lib/tree';
@@ -96,6 +96,8 @@ export function TimesheetView() {
   const resourceId = resources.some((r) => r.id === resPick) ? resPick : (resources[0]?.id ?? '');
   const resource = resources.find((r) => r.id === resourceId);
   const defaultMonth = (() => {
+    const own = resourceId ? defaultMonthFor(project, cost.schedule, resourceId, todayISO()) : null;
+    if (own) return own;
     const t = ymOf(todayISO());
     return cost.months.includes(t) || !cost.months.length ? t : cost.months[0];
   })();
@@ -119,10 +121,12 @@ export function TimesheetView() {
   }, [project, resourceId]);
 
   const dayHours = dayHoursOf(project);
-  const suggestions = useMemo(() => {
-    if (!resourceId || !showSug || locked) return new Map<string, number>();
-    return suggestHours(project, cost.schedule, resourceId, ym, { skip: new Set(dismissed) });
+  const sugResult = useMemo(() => {
+    if (!resourceId || !showSug || locked) return null;
+    return suggestPlan(project, cost.schedule, resourceId, ym, { skip: new Set(dismissed) });
   }, [project, cost.schedule, resourceId, ym, showSug, locked, dismissed]);
+  const suggestions = sugResult?.hours ?? new Map<string, number>();
+  const shortfall = [...(sugResult?.shortfall ?? new Map<string, number>())].filter(([id]) => rows.some((r) => r.ownerId === id));
   const suggestedTotal = [...suggestions.values()].reduce((a, b) => a + b, 0);
 
   const { tbodyRef, tableProps } = useGridNav({
@@ -432,6 +436,13 @@ export function TimesheetView() {
           <div className="l">Toplam gerçekleşen maliyet</div>
         </div>
       </div>
+
+      {shortfall.length > 0 && (
+        <div className="warn" style={{ margin: '8px 0', padding: '6px 10px', background: '#fff7e0', border: '1px solid #f0d890', borderRadius: 6 }}>
+          ⚠ Task bitiş tarihine kadar plan saati tamamlanamıyor:{' '}
+          {shortfall.map(([id, h]) => `${nodePath(project, id)} (kalan ${fmtH(h)} sa)`).join('; ')}
+        </div>
+      )}
 
       {rows.length === 0 ? (
         <Empty>

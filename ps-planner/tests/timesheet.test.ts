@@ -16,7 +16,8 @@ import {
   ownerRate,
   pasteHours,
   plannedOwners,
-  plannedMonthlyHours,
+  suggestPlan,
+  defaultMonthFor,
   setHours,
   setLocked,
   setNote,
@@ -199,23 +200,43 @@ describe('Timesheet: günlük 8 saat önerisi ve yeni WBS/task', () => {
     const day = (d: string) => [...s].filter(([k]) => k.endsWith(d)).reduce((a, [, v]) => a + v, 0);
     for (const d of ['2026-03-02', '2026-03-03', '2026-03-09']) expect(day(d)).toBeLessThanOrEqual(8 + 1e-9);
     expect(day('2026-03-02')).toBe(8);
-    expect(s.get(`${owner}|2026-03-02`)).toBe(4);
+    expect(s.get(`${owner}|2026-03-02`)).toBe(8); // başlangıcı erken/önce gelen task öncelikli
+    expect(s.get(`${owner}|2026-03-04`)).toBe(4);
+    expect(s.get(`${r.ownerId}|2026-03-04`)).toBe(4); // kalan kapasite sonrakine kayar
     const total = [...s.values()].reduce((a, b) => a + b, 0);
     expect(total).toBeCloseTo(40, 5);
     const s6 = suggestHours({ ...q, timesheetDayHours: 6 }, computeCosts(q).schedule, rid, '2026-03');
-    expect(day('2026-03-02')).toBe(8);
     expect([...s6].filter(([k]) => k.endsWith('2026-03-02')).reduce((a, [, v]) => a + v, 0)).toBe(6);
   });
 
-  it('öneri, ayın planlanan saatini aşmaz (uzun task\'ta o ayın planı) ve önceki aylarda girilenleri toplam plandan düşer', () => {
-    const { p, rid, owner } = setup();
-    const cost = computeCosts(p);
-    const mh = plannedMonthlyHours(p, cost.schedule, rid, owner);
-    const ym = Object.keys(mh).find((m) => mh[m] > 0)!;
-    const s = suggestHours(p, cost.schedule, rid, ym);
-    const tot = [...s].filter(([k]) => k.startsWith(owner)).reduce((a, [, v]) => a + v, 0);
-    expect(tot).toBeCloseTo(Math.round(mh[ym] * 100) / 100, 2);
-    expect([...s.values()].every((v) => v <= 8 + 1e-9)).toBe(true);
+  it('150 sa Work → 18 gün×8 + 6; aylık dağılım kısıt değil; hafta sonu atlanır; gerçek giriş sonrası yeniden hesap; bitişe sığmayan saat uyarısı', () => {
+    const { p, rid, owner } = mk();
+    const q = { ...p, nodes: p.nodes.map((n) => (n.id === owner && n.kind === 'task' ? { ...n, durationDays: 200 } : n)), laborLines: p.laborLines.map((l) => ({ ...l, workHours: 150 })) };
+    const sch = computeCosts(q).schedule;
+    const s = suggestHours(q, sch, rid, '2026-03');
+    expect(s.get(`${owner}|2026-03-25`)).toBe(8);
+    expect(s.get(`${owner}|2026-03-26`)).toBe(6);
+    expect(s.has(`${owner}|2026-03-27`)).toBe(false);
+    expect(s.has(`${owner}|2026-03-07`)).toBe(false);
+    expect([...s.values()].reduce((a, b) => a + b, 0)).toBe(150);
+    expect(suggestHours(q, sch, rid, '2026-04').size).toBe(0);
+    const q2 = setHours(q, rid, owner, '2026-03-02', 3);
+    const s2 = suggestHours(q2, sch, rid, '2026-03');
+    expect(s2.has(`${owner}|2026-03-02`)).toBe(false);
+    expect(s2.get(`${owner}|2026-03-27`)).toBe(3);
+    expect([...s2.values()].reduce((a, b) => a + b, 0)).toBe(147);
+    // task çok kısa: bitişte durur, kalan saat uyarılır
+    const short = { ...q, nodes: q.nodes.map((n) => (n.id === owner && n.kind === 'task' ? { ...n, durationDays: 5 } : n)) };
+    const r = suggestPlan(short, computeCosts(short).schedule, rid, '2026-03');
+    expect([...r.hours.values()].reduce((a, b) => a + b, 0)).toBe(40);
+    expect(r.shortfall.get(owner)).toBe(110);
+  });
+
+  it('açılış ayı: bugün planlı aralıkta değilse personelin en erken planlı başlangıç ayı', () => {
+    const { p, rid, owner } = mk();
+    const sch = computeCosts(p).schedule;
+    expect(defaultMonthFor(p, sch, rid, '2027-01-10')).toBe('2026-03');
+    expect(defaultMonthFor(p, sch, rid, '2026-03-10')).toBe('2026-03');
   });
 
   it('plana göre doldur: gerçek girişe çevirir, mevcutları korur/ezer, kilitli ayda yapmaz', () => {
