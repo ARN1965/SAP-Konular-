@@ -6,7 +6,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 
 1. Bu klasördeki **`Baslat.bat`** dosyasına çift tıklayın  
    (ya da doğrudan **`PS-Planlayici.html`** dosyasını Chrome / Edge ile açın).
-2. Uygulama, ekteki örnek projeyle (`PS-Tasarım.xlsx`) açılır. Kendi projeniz için **Dosya / Excel → Boş proje oluştur**.
+2. Uygulama, ekteki örnek projeyle (`PS-Tasarım.xlsx`) açılır; örnek proje **01.01.2027**'de başlayacak şekilde kaydırılmış gelir (tüm tarihler ve aylık dağılımlar 2027'ye ötelenmiştir; tutarlar aynıdır). Kendi projeniz için **Dosya / Excel → Boş proje oluştur**.
 
 > `PS-Planlayici.html` tek dosyadır; e-postayla veya USB ile başka bilgisayara kopyalayıp aynı şekilde açabilirsiniz.
 
@@ -22,7 +22,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 | **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
 | **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
 | **PS tablosu** | Excel düzeninde **tam düzenlenebilir** tablo (aşağıya bakın). |
-| **Dosya / Excel** | Excel'e aktar / Excel'den içe aktar, **proje JSON** kaydet/aç, boş proje, örnek projeyi yükle, proje ayarları. |
+| **Dosya / Excel** | Excel'e aktar / Excel'den içe aktar, **proje JSON** kaydet/aç, boş proje, örnek projeyi yükle, proje ayarları (**Proje başlangıcı**: tarihi değiştirince tüm task tarihleri, aylık dağılımlar, timesheet kayıtları ve kilitleri, tatiller aynı farkla kayar; süreler, bağımlılıklar/gecikmeler ve tutarlar aynen kalır; Geri al ile dönülebilir). |
 
 Geri al / Yinele düğmeleri üst çubuktadır. Her değişiklik otomatik kaydedilir.
 

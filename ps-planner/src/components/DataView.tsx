@@ -2,6 +2,8 @@ import { useRef, useState } from 'react';
 import { useStore, validateProject } from '../store';
 import { emptyProject, exportToXlsx, importFromXlsx } from '../lib/excel';
 import { loadSampleProject } from '../sample/sample';
+import { currentProjectStart, shiftProject } from '../lib/shift';
+import { formatDateTR } from '../lib/dates';
 import { Btn, downloadBlob, safeFileName } from './ui';
 import { CURRENCIES } from '../types';
 
@@ -128,6 +130,26 @@ export function DataView() {
                 }))
               }
             />
+            <label>Proje başlangıcı</label>
+            <div>
+              <input
+                type="date"
+                value={currentProjectStart(project)}
+                key={`s${currentProjectStart(project)}`}
+                title="Değiştirince tüm task tarihleri, aylık dağılımlar ve timesheet kayıtları aynı farkla kayar"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (!v || v === currentProjectStart(project)) return;
+                  if (!window.confirm(`Proje başlangıcı ${formatDateTR(currentProjectStart(project))} → ${formatDateTR(v)} olacak; tüm tarihler, aylık dağılımlar ve timesheet kayıtları aynı farkla kaydırılır (süreler, bağımlılıklar ve tutarlar aynen kalır). Geri al ile dönebilirsiniz. Devam edilsin mi?`)) {
+                    e.target.value = currentProjectStart(project);
+                    return;
+                  }
+                  update((p) => shiftProject(p, v));
+                  notify(`Proje başlangıcı ${formatDateTR(v)} olarak ayarlandı; tüm tarihler kaydırıldı.`);
+                }}
+              />
+              <span className="muted" style={{ marginLeft: 8 }}>tüm tarihleri ve aylık dağılımları kaydırır</span>
+            </div>
             <label>Takvim</label>
             <select value={project.calendar} onChange={(e) => update((p) => ({ ...p, calendar: e.target.value as 'work5' | 'cal7' }))}>
               <option value="work5">İş günü (Pzt–Cum)</option>
