@@ -5,6 +5,7 @@ import { addDays, firstOfMonth, fromDayNum, isWorkday, lastOfMonth, monthShort, 
 import { addDependency } from '../lib/tree';
 import { DEP_LABEL, isViolated } from '../lib/schedule';
 import { computeActuals } from '../lib/timesheet';
+import { MS_STATUS_LABEL } from '../lib/revenue';
 import { fmt } from './ui';
 import { DepPopover } from './DepEditor';
 import type { PlanRow } from '../lib/planRows';
@@ -37,6 +38,11 @@ export function computeRange(rows: PlanRow[], schedule: Map<string, { start: str
   let min = Infinity;
   let max = -Infinity;
   for (const r of rows) {
+    if (r.type === 'milestone') {
+      min = Math.min(min, toDayNum(r.line.date));
+      max = Math.max(max, toDayNum(r.line.date));
+      continue;
+    }
     if (r.type !== 'node') continue;
     const s = schedule.get(r.node.id);
     if (!s) continue;
@@ -299,6 +305,22 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
         })}
         {rows.map((r, i) => {
           if (r.type === 'node') return null;
+          if (r.type === 'milestone') {
+            const m = r.line;
+            const cx = x(m.date) + ppd / 2;
+            const label = `${m.name} · ${fmt(m.amount, 0)} ${m.currency}`;
+            return (
+              <div
+                key={r.key}
+                className={`g-ms ${m.status} ${selectedLineId === m.id ? 'sel' : ''}`}
+                style={{ left: cx - 8, top: barY(i) + 7 }}
+                title={`${label}\n${m.date} · ${MS_STATUS_LABEL[m.status]}`}
+                onMouseDown={() => selectLine(m.id, r.ownerId)}
+              >
+                <span className="g-ms-t">{label}</span>
+              </div>
+            );
+          }
           const sp = cost.schedule.get(r.ownerId);
           if (!sp) return null;
           const left = x(sp.start);

@@ -49,6 +49,7 @@ export function shiftProject(p: Project, newStart: ISODate): Project {
     expenseLines: p.expenseLines.map((l) => ({ ...l, distribution: shiftDistribution(l.distribution, months) })),
   };
   if (p.timesheet) next.timesheet = p.timesheet.map((e) => ({ ...e, date: moveDay(e.date) }));
+  if (p.milestones) next.milestones = p.milestones.map((m) => ({ ...m, date: moveDay(m.date) }));
   if (p.timesheetLocks) next.timesheetLocks = p.timesheetLocks.map((k) => {
     const [res, ym] = k.split('|');
     return `${res}|${addMonths(ym, months)}`;

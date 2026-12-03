@@ -6,6 +6,7 @@ import { ResourcesView } from './components/ResourcesView';
 import { ExpensesView } from './components/ExpensesView';
 import { TimesheetView } from './components/TimesheetView';
 import { CostView } from './components/CostView';
+import { RevenueView } from './components/RevenueView';
 import { PsTableView } from './components/PsTableView';
 import { DataView } from './components/DataView';
 
@@ -15,6 +16,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'masraf', label: 'Masraflar' },
   { id: 'timesheet', label: 'Timesheet' },
   { id: 'maliyet', label: 'Maliyet özeti' },
+  { id: 'gelir', label: 'Gelirler' },
   { id: 'pstablo', label: 'PS tablosu' },
   { id: 'dosya', label: 'Dosya / Excel' },
 ];
@@ -66,6 +68,7 @@ export function App() {
         {s.tab === 'masraf' && <ExpensesView />}
         {s.tab === 'timesheet' && <TimesheetView />}
         {s.tab === 'maliyet' && <CostView />}
+        {s.tab === 'gelir' && <RevenueView />}
         {s.tab === 'pstablo' && <PsTableView />}
         {s.tab === 'dosya' && <DataView />}
       </div>

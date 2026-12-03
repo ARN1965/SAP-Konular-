@@ -20,6 +20,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 | **Masraflar** | Excel gibi düzenlenebilir/yapıştırılabilir masraf tablosu: WBS/task tarihleri, miktar × birim fiyat veya tutar, eşit/ön-arka yüklü/çan/S-eğrisi/özel yüzde/elle aylık dağıtım, para birimi bazında toplamlar. Masraf çeşidi kataloğu (kod + ad). |
 | **Timesheet** | Personelin planlandığı WBS+task'lara **günlük saat girişi**; aylık kilit, yönetici özeti, SAP CATS'e uygun Excel (aşağıya bakın). |
 | **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
+| **Gelirler** | **Milestone (ödeme) gelirleri**: WBS/task altına ad, tarih, tutar, para birimi, durum (Planlı / Fatura kesildi / Tahsil edildi) ve sözleşme tutarına % ile girilir; WBS × ay gelir özet tablosu, gelir–maliyet karşılaştırması (aylık ve kümülatif gelir, maliyet, kâr/marj, nakit akışı) ve grafik (aşağıya bakın). |
 | **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
 | **PS tablosu** | Excel düzeninde **tam düzenlenebilir** tablo (aşağıya bakın). |
 | **Dosya / Excel** | Excel'e aktar / Excel'den içe aktar, **proje JSON** kaydet/aç, boş proje, örnek projeyi yükle, proje ayarları (**Proje başlangıcı**: tarihi değiştirince tüm task tarihleri, aylık dağılımlar, timesheet kayıtları ve kilitleri, tatiller aynı farkla kayar; süreler, bağımlılıklar/gecikmeler ve tutarlar aynen kalır; Geri al ile dönülebilir). |
@@ -97,15 +98,21 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 - **⤢ Tam ekran:** başlığı ve sekmeleri gizleyip planı tüm pencereye yayar; **Esc** veya aynı düğme ile çıkılır (tam ekranda ↶/↷ geri al/yinele düğmeleri araç çubuğundadır).
 - Araç çubuğu dar pencerede alt satıra sarılır. Kaynak yükü ve PS tablosu bölümlerinde tablo alanı sağ alt köşesinden dikey olarak büyütülebilir.
 
+## Gelirler (milestone)
+
+- **Gelirler sekmesi:** ◆ Milestone listesi (WBS/task, ad, tarih, tutar, para birimi, **% sözleşme**, durum, TRY karşılığı) doğrudan düzenlenir; **◆ Milestone ekle** yeni satırı Plan'da seçili WBS/task'ın (yoksa *Finansman* WBS'inin) altına ekler. Yüzdeyi değiştirmek tutarı sözleşme tutarına göre hesaplar. Sözleşme tutarı varsayılan olarak milestone toplamıdır, istenirse elle girilir. Altta WBS × ay gelir tablosu (para birimi bazında + kurla TRY), toplam gelir/maliyet/kâr/marj, duruma göre tutarlar ve gelir–maliyet grafiği/tablosu bulunur. Maliyet (işçilik + masraf aylık dağılımı) kurlarla TRY'ye çevrilir; gelir maliyet toplamlarına **karışmaz**.
+- **Plan ve PS tablosu:** milestone satırları WBS'in altında ◆ simgesiyle görünür; Gantt'ta tarihine ◆ işareti konur (durumuna göre renk, sürüklenmez; tarih satırdan düzenlenir). Plan'da **+ Milestone**, PS tablosunda **+ Milestone / Gelir** düğmeleri seçili satırın altına ekler. PS tablosunda tutarı başka bir ayın sütununa yazarsanız milestone o ayın ilk iş gününe taşınır; tarihi gg.aa.yyyy olarak da yapıştırabilirsiniz. WBS'e bağlı milestone, WBS tarih aralığını da genişletir.
+- **Excel:** Taks Tipi = Milestone satırları (tutar, para birimi ve tutarın bulunduğu ay sütunu) içe aktarılır; tarih ay sütunundan türetilir (ayın ilk iş günü). Dışa aktarımda aynı satırlar yazılır; ayrıca Gelirler (tam tarih, durum) sayfası ve Ayarlarda Sözleşme tutarı bulunur, böylece gidiş-dönüş tam olur. Yeni örnek dosyadaki gibi 14. sütundan sonra bir **Toplam** sütunu (O) da yazılır; eski düzendeki (ay sütunları hemen sonra başlayan) dosyalar da açılır. Proje başlangıcı kaydırılınca milestone tarihleri de aynı farkla kayar.
+
 ## Excel düzeni
 
 Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:
 
-`WBS | Tanımı | Malzeme Tanımı | Taks Tipi | Task Süre | ÖB | Work | ÖB | Masraf Çeşidi | İşçilik Türü | Para Birimi | Miktar | ÖB | Birim Fiyat | aylık sütunlar…`
+`WBS | Tanımı | Malzeme Tanımı | Taks Tipi | Task Süre | ÖB | Work | ÖB | Masraf Çeşidi | İşçilik Türü | Para Birimi | Miktar | ÖB | Birim Fiyat | Toplam | aylık sütunlar…`
 
 - İşçilik satırı: **Work (saat) × saatlik ücret**; masraf satırı: **Miktar × Birim fiyat**.
 - Dışa aktarılan dosyada ayrıca `Plan` (tarih/süre/ilerleme), `Bağımlılıklar`, `İşçilik Türleri`, `Kaynaklar`, `Masraf Çeşitleri`, `Dağıtım` (eğri yöntemi/ağırlıkları), `Timesheet`, `Timesheet Ayarları` ve `Ayarlar` sayfaları bulunur; böylece dosya **tam gidiş-dönüş** yapar. SAP'tan gelen dosyada bu sayfalar yoksa task tarihleri aylık dağılımdan tahmin edilir.
-- Örnekte üç kaynak satırının (Personel3, 7, 8) aylık toplamı plan tutarıyla uyuşmuyor; uygulama aylık değerleri Excel'deki gibi korur ve uyarır (Maliyet özetinde "Fark" sütunu).
+- Bir kaynak/masraf satırının aylık toplamı plan tutarıyla uyuşmazsa uygulama aylık değerleri Excel'deki gibi korur ve uyarır (Maliyet özetinde "Fark" sütunu).
 
 ## Önemli notlar
 

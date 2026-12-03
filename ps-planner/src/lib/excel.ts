@@ -6,6 +6,7 @@ import type {
   ExpenseType,
   LaborLine,
   LaborType,
+  MilestoneStatus,
   Project,
   Resource,
   TaskNode,
@@ -28,6 +29,7 @@ import {
   ymOf,
 } from './dates';
 import { computeCosts, evenSplit, expenseLinePlanned, laborLinePlanned } from './calc';
+import { MS_STATUS_LABEL, computeRevenue, milestonesOf, monthDate } from './revenue';
 import { applyDependencies, computeSchedule } from './schedule';
 import { childIndex, renumber, uid } from './tree';
 
@@ -55,6 +57,7 @@ export const SHEET_MAIN = 'PS Tasarım';
 const SHEET_PLAN = 'Plan';
 const SHEET_DEPS = 'Bağımlılıklar';
 const SHEET_DIST = 'Dağıtım';
+const SHEET_REV = 'Gelirler';
 const CURVE_CODE: Record<CurveKind, string> = { front: 'ÖN', back: 'ARKA', bell: 'ÇAN', s: 'S', custom: 'ÖZEL' };
 const SHEET_RES = 'Kaynaklar';
 const SHEET_LT = 'İşçilik Türleri';
@@ -151,8 +154,9 @@ export function exportTimesheetXlsx(p: Project, filter?: { month?: YearMonth; re
 export function exportToWorkbook(p: Project): XLSX.WorkBook {
   const cost = computeCosts(p);
   const idx = childIndex(p);
-  const months = cost.months;
-  const header: Cell[] = [...PS_HEADERS];
+  const months = computeRevenue(p, cost).months;
+  const revRows: Cell[][] = [['Satır no (PS Tasarım)', 'Tarih', 'Durum']];
+  const header: Cell[] = [...PS_HEADERS, 'Toplam'];
   const rows: Cell[][] = [header];
   const planKeys = new Map<string, string>(); // node id -> anahtar
   const keyCount = new Map<string, number>();
@@ -174,7 +178,13 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
       return v ? round2(v) : null;
     });
   };
-  const blank = (): Cell[] => new Array(FIRST_MONTH_COL).fill(null);
+  // O sütunu: satır toplamı (aylık sütunlar P'den başlar; içe aktarım her iki düzeni de okur)
+  const blank = (): Cell[] => new Array(FIRST_MONTH_COL + 1).fill(null);
+  const pushRow = (row: Cell[], cells: Cell[]) => {
+    const s = cells.reduce<number>((a, v) => a + (typeof v === 'number' ? v : 0), 0);
+    row[FIRST_MONTH_COL] = s ? round2(s) : null;
+    rows.push([...row, ...cells]);
+  };
   const distRows: Cell[][] = [['Satır no (PS Tasarım)', 'Yöntem', 'Eğri', 'İlk ay', 'Son ay', 'Ağırlıklar % (ay=yüzde;...)']];
   const noteDist = (d: Distribution) => {
     if (d.mode !== 'curve') return;
@@ -200,7 +210,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
       row[C.cur] = lt?.currency ?? p.baseCurrency;
       row[C.unit] = 'Saat';
       row[C.price] = lc?.rate ?? 0;
-      rows.push([...row, ...monthCells(l.id)]);
+      pushRow(row, monthCells(l.id));
       noteDist(l.distribution);
     }
     for (const l of p.expenseLines.filter((x) => x.ownerId === ownerId)) {
@@ -216,8 +226,17 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
       row[C.cur] = l.currency;
       row[C.unit] = l.unit;
       row[C.price] = l.unitPrice;
-      rows.push([...row, ...monthCells(l.id)]);
+      pushRow(row, monthCells(l.id));
       noteDist(l.distribution);
+    }
+    for (const m of milestonesOf(p).filter((x) => x.ownerId === ownerId)) {
+      const row = blank();
+      row[C.name] = m.name;
+      row[C.type] = 'Milestone';
+      row[C.cur] = m.currency;
+      const ym = ymOf(m.date);
+      pushRow(row, months.map((x) => (x === ym && m.amount ? round2(m.amount) : null)));
+      revRows.push([rows.length, isoToExcelSerial(m.date), MS_STATUS_LABEL[m.status]]);
     }
   };
 
@@ -248,9 +267,9 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   };
   walk(null);
 
-  const ws = sheetFromRows(rows, [20, 32, 18, 12, 10, 8, 8, 8, 16, 11, 11, 9, 8, 11, ...months.map(() => 11)]);
+  const ws = sheetFromRows(rows, [20, 32, 18, 12, 10, 8, 8, 8, 16, 11, 11, 9, 8, 11, 13, ...months.map(() => 11)]);
   months.forEach((m, i) => {
-    const addr = XLSX.utils.encode_cell({ r: 0, c: FIRST_MONTH_COL + i });
+    const addr = XLSX.utils.encode_cell({ r: 0, c: FIRST_MONTH_COL + 1 + i });
     ws[addr] = { t: 'n', v: isoToExcelSerial(firstOfMonth(m)), z: 'mmm-yy' };
   });
 
@@ -268,6 +287,14 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   }
   XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14, 16]), SHEET_DEPS);
   if (distRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(distRows, [20, 10, 10, 10, 10, 60]), SHEET_DIST);
+  if (revRows.length > 1) {
+    const rs = sheetFromRows(revRows, [20, 12, 16]);
+    for (let i = 1; i < revRows.length; i++) {
+      const c = rs[XLSX.utils.encode_cell({ r: i, c: 1 })];
+      if (c) c.z = 'dd.mm.yyyy';
+    }
+    XLSX.utils.book_append_sheet(wb, rs, SHEET_REV);
+  }
 
   const ltRows: Cell[][] = [['Kod', 'Tanım', 'Saatlik ücret', 'Para birimi']];
   for (const t of p.laborTypes) ltRows.push([t.code, t.name, t.hourlyRate, t.currency]);
@@ -291,6 +318,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     ['Otomatik zamanlama', p.autoSchedule ? 'Evet' : 'Hayır'],
   ];
   for (const [c, v] of Object.entries(p.fx)) if (c !== p.baseCurrency) setRows.push([`Kur ${c}`, v]);
+  if (p.contractAmount) setRows.push(['Sözleşme tutarı', p.contractAmount]);
   XLSX.utils.book_append_sheet(wb, sheetFromRows(setRows, [22, 28]), SHEET_SET);
   const tsSetRows: Cell[][] = [['Ayar', 'Değer 1', 'Değer 2']];
   for (const k of p.timesheetLocks ?? []) {
@@ -381,6 +409,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
   let curWbs: WbsNode | undefined;
   let curTask: TaskNode | undefined;
   const taskDur = new Map<string, number>();
+  const pendingMs: { id: string; ownerId: string; name: string; amount: number; currency: string; ym?: YearMonth; row?: number }[] = [];
 
   const ensureLaborType = (code: string, cur: string, rate: number): LaborType => {
     const c = code || 'P0';
@@ -429,6 +458,22 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     const price = num(row[C.price]);
     const laborCode = str(row[C.laborType]);
     const cur = str(row[C.cur]).toUpperCase();
+    if (type === 'milestone') {
+      const ms = Object.entries(monthly).sort(([a], [b]) => a.localeCompare(b));
+      const cur0 = cur || 'TRY';
+      const name0 = B || 'Milestone';
+      if (!ms.length) {
+        const amt = (num(row[C.qty]) ?? 1) * (price ?? 0);
+        pendingMs.push({ id: uid('m'), ownerId: owner.id, name: name0, amount: amt, currency: cur0, row: ri + 2 });
+        if (!amt) warnings.push(`Satır ${ri + 2}: "${name0}" milestone satırında tutar bulunamadı; tutar 0 ve tarih proje başlangıcı olarak alındı.`);
+      } else {
+        if (ms.length > 1) warnings.push(`Satır ${ri + 2}: "${name0}" milestone satırında birden fazla ayda tutar var; her ay ayrı milestone olarak alındı.`);
+        ms.forEach(([ym, v], i) =>
+          pendingMs.push({ id: uid('m'), ownerId: owner.id, name: ms.length > 1 ? `${name0} (${ym})` : name0, amount: round2(v), currency: cur0, ym, row: i === 0 ? ri + 2 : undefined }),
+        );
+      }
+      return;
+    }
     const hasLaborData = work !== undefined || laborCode !== '';
     const hasExpenseData = str(row[C.expType]) !== '' || price !== undefined || cur !== '' || num(row[C.qty]) !== undefined;
     // "Taks Tipi" boş bırakılmış satırlarda (örn. malzeme satırları) türü sütunlardaki verilerden çıkar.
@@ -517,6 +562,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
   const curSet = new Set<string>(['TRY']);
   for (const lt of laborTypes.values()) curSet.add(lt.currency);
   for (const l of p.expenseLines) curSet.add(l.currency);
+  for (const m of pendingMs) curSet.add(m.currency);
   for (const c of curSet) p.fx[c] = c === 'TRY' ? 1 : c === 'USD' ? 35 : c === 'EUR' ? 38 : 1;
   p.laborTypes = [...laborTypes.values()];
   p.resources = [...resources.values()];
@@ -536,6 +582,7 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     if (sd) p.startDate = sd;
     if (kv.has('takvim')) p.calendar = trKey(kv.get('takvim')).startsWith('is') ? 'work5' : 'cal7';
     if (kv.has('ana para birimi') && str(kv.get('ana para birimi'))) p.baseCurrency = str(kv.get('ana para birimi')).toUpperCase();
+    if (num(kv.get('sozlesme tutari')) !== undefined) p.contractAmount = num(kv.get('sozlesme tutari'));
     if (kv.has('otomatik zamanlama')) p.autoSchedule = trKey(kv.get('otomatik zamanlama')) !== 'hayir';
     for (const [k, v] of kv) {
       const m = /^kur ([a-z]{3})$/.exec(k);
@@ -735,6 +782,31 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     if (starts.length) p.startDate = starts.sort()[0];
   }
   if (!p.nodes.some((n) => n.kind === 'wbs' && n.parentId === null)) throw new Error('Kök WBS bulunamadı.');
+
+  // Gelir milestone'ları: tarih Gelirler sayfasından, yoksa tutarın bulunduğu ayın ilk iş gününden
+  if (pendingMs.length) {
+    const msSheet = findSheet(wb, SHEET_REV);
+    const extra = new Map<number, { date?: string; status?: MilestoneStatus }>();
+    if (msSheet)
+      for (const r of sheetRows(msSheet).slice(1)) {
+        const rn = num(r[0]);
+        if (rn === undefined) continue;
+        const st = trKey(r[2]);
+        extra.set(rn, { date: parseDateCell(r[1]), status: st.startsWith('fatura') ? 'invoiced' : st.startsWith('tahsil') ? 'collected' : st ? 'planned' : undefined });
+      }
+    p.milestones = pendingMs.map((m) => {
+      const ex = m.row !== undefined ? extra.get(m.row) : undefined;
+      return {
+        id: m.id,
+        ownerId: m.ownerId,
+        name: m.name,
+        amount: m.amount,
+        currency: m.currency,
+        date: ex?.date ?? (m.ym ? monthDate(m.ym, p) : p.startDate),
+        status: ex?.status ?? 'planned',
+      };
+    });
+  }
   const renumbered = renumber(p);
   const scheduled = p.autoSchedule ? applyDependencies(renumbered) : renumbered;
   const result = inheritTaskDates(scheduled);

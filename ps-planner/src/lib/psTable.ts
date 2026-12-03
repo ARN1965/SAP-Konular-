@@ -3,10 +3,12 @@ import { CURRENCIES } from '../types';
 import { effectiveRate } from './calc';
 import { ensureExpenseType, setLineMonth, updateExpenseLine, updateLaborLine } from './lines';
 import { resetCodes, updateNode, uid } from './tree';
+import { milestonesOf, monthDate, updateMilestone } from './revenue';
+import { ymOf } from './dates';
 
 /** PS tablosundaki bir satırı tanımlar (Excel düzeni; sütun 0-13 sabit, 14+ aylar). */
 export interface PsRowRef {
-  type: 'node' | 'labor' | 'expense';
+  type: 'node' | 'labor' | 'expense' | 'milestone';
   id: string;
 }
 
@@ -40,6 +42,19 @@ export function parsePasteNumber(text: string): number | undefined {
   }
   const n = Number(t);
   return Number.isFinite(n) ? n : undefined;
+}
+
+/** gg.aa.yyyy ya da yyyy-aa-gg metnini ISO tarihe çevirir. */
+export function parsePasteDate(text: string): string | undefined {
+  const s = text.trim();
+  const tr = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(s);
+  if (tr) {
+    const [, d, m, y] = tr;
+    const iso = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+    const dt = new Date(`${iso}T00:00:00Z`);
+    return Number.isNaN(dt.getTime()) || dt.toISOString().slice(0, 10) !== iso ? undefined : iso;
+  }
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : undefined;
 }
 
 /** Panodaki metni (Excel'den kopyalanan sekmeli/satırlı) hücre matrisine böler. */
@@ -97,6 +112,28 @@ export function applyPsCell(p: Project, row: PsRowRef, col: number, text: string
       return updateLaborLine(p, l.id, { rateOverride: num === base ? undefined : Math.max(0, num) });
     }
     if (col >= PS_MONTH_COL) return monthEdit(p, 'labor', l.id, months[col - PS_MONTH_COL], t, num, l.distribution, costMonthly);
+    return p;
+  }
+
+  if (row.type === 'milestone') {
+    const m = milestonesOf(p).find((x) => x.id === row.id);
+    if (!m) return p;
+    if (col === 1) return updateMilestone(p, m.id, { name: t });
+    if (col === 10) {
+      const cur = CURRENCIES.find((c) => c === t.toUpperCase());
+      return cur ? updateMilestone(p, m.id, { currency: cur }) : p;
+    }
+    if (col === 14) {
+      const d = parsePasteDate(t);
+      return d ? updateMilestone(p, m.id, { date: d }) : p;
+    }
+    if (col >= PS_MONTH_COL) {
+      const ym = months[col - PS_MONTH_COL];
+      if (!ym || (num === undefined && t !== '')) return p;
+      const v = Math.max(0, num ?? 0);
+      if (ymOf(m.date) === ym) return updateMilestone(p, m.id, { amount: v });
+      return v > 0 ? updateMilestone(p, m.id, { amount: v, date: monthDate(ym, p) }) : p;
+    }
     return p;
   }
 

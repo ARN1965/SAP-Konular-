@@ -23,6 +23,16 @@ interface Acc {
 export function computeSchedule(p: Project): Map<string, Span> {
   const idx = childIndex(p);
   const out = new Map<string, Span>();
+  const msByOwner = new Map<string, { date: string }[]>();
+  for (const m of p.milestones ?? []) {
+    const owner = p.nodes.find((n) => n.id === m.ownerId);
+    if (owner?.kind !== 'wbs') continue;
+    const l = msByOwner.get(m.ownerId) ?? [];
+    l.push(m);
+    msByOwner.set(m.ownerId, l);
+  }
+  const merge = (acc: Acc | null, part: Acc): Acc =>
+    acc ? { start: part.start < acc.start ? part.start : acc.start, end: part.end > acc.end ? part.end : acc.end, w: acc.w + part.w, wp: acc.wp + part.wp } : part;
   const walk = (id: string | null): Acc | null => {
     let acc: Acc | null = null as Acc | null;
     for (const n of idx.get(id) ?? []) {
@@ -36,11 +46,10 @@ export function computeSchedule(p: Project): Map<string, Span> {
         part = walk(n.id);
         if (part) out.set(n.id, { start: part.start, end: part.end, progress: part.w ? part.wp / part.w : 0 });
       }
-      if (part)
-        acc = acc
-          ? { start: part.start < acc.start ? part.start : acc.start, end: part.end > acc.end ? part.end : acc.end, w: acc.w + part.w, wp: acc.wp + part.wp }
-          : part;
+      if (part) acc = merge(acc, part);
     }
+    // WBS'e bağlı milestone'lar (gelir) WBS tarih aralığına nokta olarak katılır (ağırlıksız).
+    if (id) for (const m of msByOwner.get(id) ?? []) acc = merge(acc, { start: m.date, end: m.date, w: 0, wp: 0 });
     return acc;
   };
   walk(null);

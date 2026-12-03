@@ -25,7 +25,8 @@ import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { Gantt, HEAD_H, ROW_H, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
 import { PredCell } from './DepEditor';
-import { ExpenseCells, LaborCells } from './PlanLineRow';
+import { ExpenseCells, LaborCells, MilestoneCells } from './PlanLineRow';
+import { addMilestone, canMoveMilestone, deleteMilestone, moveMilestone } from '../lib/revenue';
 import { clamp, trackDrag, usePref } from './resize';
 
 type DropPos = 'before' | 'after' | 'inside';
@@ -78,14 +79,17 @@ export function PlanView() {
     const l = project.laborLines.find((x) => x.id === selectedLineId);
     if (l) return { kind: 'labor' as LineKind, id: l.id };
     const e = project.expenseLines.find((x) => x.id === selectedLineId);
-    return e ? { kind: 'expense' as LineKind, id: e.id } : null;
+    if (e) return { kind: 'expense' as LineKind, id: e.id };
+    const m = (project.milestones ?? []).find((x) => x.id === selectedLineId);
+    return m ? { kind: 'milestone' as const, id: m.id } : null;
   }, [project, selectedLineId]);
   const lineCount = useMemo(() => {
     const m = new Map<string, number>();
     for (const l of project.laborLines) m.set(l.ownerId, (m.get(l.ownerId) ?? 0) + 1);
     for (const l of project.expenseLines) m.set(l.ownerId, (m.get(l.ownerId) ?? 0) + 1);
+    for (const l of project.milestones ?? []) m.set(l.ownerId, (m.get(l.ownerId) ?? 0) + 1);
     return m;
-  }, [project.laborLines, project.expenseLines]);
+  }, [project.laborLines, project.expenseLines, project.milestones]);
 
   const wbsTarget = (): string => (sel ? (sel.kind === 'wbs' ? sel.id : sel.parentId ?? root.id) : root.id);
 
@@ -99,6 +103,17 @@ export function PlanView() {
     update((p) => {
       const r = kind === 'labor' ? addLaborLine(p, sel.id) : addExpenseLine(p, sel.id);
       if (!r) return p;
+      id = r.id;
+      return r.project;
+    });
+    if (id) selectLine(id, sel.id);
+  };
+
+  const doAddMilestone = () => {
+    if (!sel) return;
+    let id: string | null = null;
+    update((p) => {
+      const r = addMilestone(p, sel.id);
       id = r.id;
       return r.project;
     });
@@ -125,7 +140,7 @@ export function PlanView() {
   };
   const doDelete = () => {
     if (selLine) {
-      update((p) => deleteLine(p, selLine.kind, selLine.id));
+      update((p) => (selLine.kind === 'milestone' ? deleteMilestone(p, selLine.id) : deleteLine(p, selLine.kind, selLine.id)));
       if (selectedId) select(selectedId);
       return;
     }
@@ -136,16 +151,17 @@ export function PlanView() {
     }
   };
   const move = (dir: -1 | 1) => {
-    if (selLine) update((p) => moveLine(p, selLine.kind, selLine.id, dir));
+    if (selLine) update((p) => (selLine.kind === 'milestone' ? moveMilestone(p, selLine.id, dir) : moveLine(p, selLine.kind, selLine.id, dir)));
     else if (sel) update((p) => (dir < 0 ? moveUp(p, sel.id) : moveDown(p, sel.id)));
   };
-  const canMove = (dir: -1 | 1) => (selLine ? canMoveLine(project, selLine.kind, selLine.id, dir) : !!sel);
+  const canMove = (dir: -1 | 1) =>
+    selLine ? (selLine.kind === 'milestone' ? canMoveMilestone(project, selLine.id, dir) : canMoveLine(project, selLine.kind, selLine.id, dir)) : !!sel;
   const allCollapsed = project.nodes.filter((n) => n.kind === 'wbs' && n.parentId !== null).every((n) => n.kind === 'wbs' && n.collapsed);
   const toggleAll = () =>
     update((p) => ({ ...p, nodes: p.nodes.map((n) => (n.kind === 'wbs' && n.parentId !== null ? { ...n, collapsed: !allCollapsed } : n)) }));
 
   const onDrop = (target: PlanRow) => {
-    if (dragLine && drop) {
+    if (dragLine && drop && target.type !== 'milestone') {
       const owner = target.type === 'node' ? target.node.id : target.ownerId;
       const before = target.type === dragLine.kind ? target.key : null;
       update((p) => moveLineTo(p, dragLine.kind, dragLine.id, owner, before));
@@ -169,6 +185,22 @@ export function PlanView() {
 
   const renderLine = (r: Exclude<PlanRow, { type: 'node' }>) => {
     const isSel = selectedLineId === r.line.id;
+    if (r.type === 'milestone') {
+      return (
+        <div key={r.key} className={`p-row line milestone ${isSel ? 'sel' : ''}`} style={{ height: ROW_H }} onMouseDown={() => selectLine(r.line.id, r.ownerId)}>
+          <MilestoneCells
+            line={r.line}
+            depth={r.depth}
+            nameW={cols.name}
+            restW={leftW - cols.name}
+            onDelete={() => {
+              update((p) => deleteMilestone(p, r.line.id));
+              select(r.ownerId);
+            }}
+          />
+        </div>
+      );
+    }
     const dz = drop?.id === r.line.id ? drop.pos : null;
     const grab = (
       <span
@@ -243,6 +275,9 @@ export function PlanView() {
         </Btn>
         <Btn onClick={() => doAddLine('expense')} disabled={!sel} title="Seçili task/WBS'in altına masraf satırı ekler">
           + Masraf satırı
+        </Btn>
+        <Btn onClick={doAddMilestone} disabled={!sel} title="Seçili WBS/task'ın altına gelir milestone'u (◆) ekler">
+          + Milestone
         </Btn>
         <Btn onClick={doDelete} kind="danger" disabled={!selLine && (!sel || sel.parentId === null)} title={selLine ? 'Seçili satırı sil' : 'Seçili WBS/task\'ı sil'}>
           Sil

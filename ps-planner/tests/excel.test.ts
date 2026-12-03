@@ -18,10 +18,10 @@ function rawTotals() {
   const plannedByCur: Record<string, number> = {};
   for (const r of rows.slice(1)) {
     const cur = String(r[10] ?? '');
-    if (!cur) continue;
+    if (!cur || r[3] === 'Milestone') continue;
     for (let c = 14; c < hdr.length; c++) {
       const v = r[c];
-      if (typeof v !== 'number') continue;
+      if (typeof v !== 'number' || typeof hdr[c] !== 'number') continue;
       const ym = ymOf(excelSerialToISO(hdr[c] as number));
       byMonth[ym] ??= {};
       byMonth[ym][cur] = (byMonth[ym][cur] ?? 0) + v;
@@ -58,7 +58,7 @@ describe('Ekteki PS-Tasarım.xlsx içe aktarımı', () => {
     expect(root.code).toBe('19501500');
     expect(root.name).toContain('Prototip');
     const wbs = project.nodes.filter((n) => n.kind === 'wbs' && n.parentId === root.id);
-    expect(wbs.map((n) => (n.kind === 'wbs' ? n.code : ''))).toEqual(['19501000.1', '19501000.2', '19501000.3', '19501000.4']);
+    expect(wbs.map((n) => (n.kind === 'wbs' ? n.code : ''))).toEqual(['19501000.1', '19501000.2', '19501000.3', '19501000.4', '19501000.9']);
     const tasks = project.nodes.filter((n) => n.kind === 'task');
     expect(tasks.map((t) => t.name)).toEqual([
       'Sistem Müh. Faaliyetleri',
@@ -75,7 +75,7 @@ describe('Ekteki PS-Tasarım.xlsx içe aktarımı', () => {
 
   it('aylık toplamlar orijinal dosyayla birebir uyuşur (para birimi bazında)', () => {
     expect(cost.months[0]).toBe('2026-01');
-    expect(cost.months[cost.months.length - 1]).toBe('2027-08');
+    expect(cost.months[cost.months.length - 1]).toBe('2027-05');
     for (const m of cost.months) {
       const got = monthTotalsByCurrency(cost, root.id, m);
       const exp = raw.byMonth[m] ?? {};
@@ -94,8 +94,8 @@ describe('Ekteki PS-Tasarım.xlsx içe aktarımı', () => {
     expect(p1.distribution.mode).toBe('even');
   });
 
-  it('plan ile aylık dağılım farkını uyarır (Personel3: 17 ay × 56.250 ≠ 900.000)', () => {
-    expect(warnings.some((w) => w.includes('Personel3'))).toBe(true);
+  it('plan ile aylık dağılım uyumlu (Personel3: 16 ay × 56.250 = 900.000) olduğundan uyarı yoktur', () => {
+    expect(warnings.some((w) => w.includes('Personel3'))).toBe(false);
     const sys = project.nodes.find((n) => n.kind === 'wbs' && n.code === '19501000.1')!;
     const t = nodeTotals(project, cost, sys.id);
     expect(t.plannedLabor).toBeCloseTo(450000 + 350000, 4);
@@ -111,7 +111,8 @@ describe('Excel gidiş-dönüş', () => {
     const wb = XLSX.read(bytes, { type: 'array' });
     const rows = XLSX.utils.sheet_to_json<(string | number | null)[]>(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null });
     expect(rows[0].slice(0, 14)).toEqual(['WBS', 'Tanımı', 'Malzeme Tanımı', 'Taks Tipi', 'Task Süre', 'ÖB', 'Work', 'ÖB', 'Masraf Çeşidi', 'İşçilik Türü', 'Para Birimi', 'Miktar', 'ÖB', 'Birim Fiyat']);
-    expect(rows[0].length).toBe(14 + 20);
+    expect(rows[0][14]).toBe('Toplam');
+    expect(rows[0].length).toBe(15 + 17);
     expect(rows[1][0]).toBe('19501500');
   });
 

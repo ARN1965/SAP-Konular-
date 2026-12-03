@@ -153,6 +153,7 @@ export function deleteNode(p: Project, id: string): Project {
     nodes: p.nodes.filter((n) => !ids.has(n.id)),
     laborLines: p.laborLines.filter((l) => !ids.has(l.ownerId)),
     expenseLines: p.expenseLines.filter((l) => !ids.has(l.ownerId)),
+    milestones: p.milestones?.filter((m) => !ids.has(m.ownerId)),
     dependencies: p.dependencies.filter((d) => !ids.has(d.from) && !ids.has(d.to)),
   });
 }

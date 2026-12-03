@@ -670,3 +670,55 @@ body.resizing {
 tr.dep-violated td {
   background: #fee2e2;
 }
+/* Gelir milestone'u */
+.g-ms {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  z-index: 4;
+  cursor: default;
+  user-select: none;
+}
+.g-ms::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  background: #d97706;
+  border: 1px solid #92400e;
+  transform: rotate(45deg) scale(0.85);
+}
+.g-ms.invoiced::before {
+  background: #3b82f6;
+  border-color: #1d4ed8;
+}
+.g-ms.collected::before {
+  background: #16a34a;
+  border-color: #166534;
+}
+.g-ms.sel::before {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.g-ms-t {
+  position: absolute;
+  left: 20px;
+  top: 0;
+  line-height: 16px;
+  font-size: 10.5px;
+  white-space: nowrap;
+  color: #374151;
+  pointer-events: none;
+}
+.ln-ico.ms {
+  color: #d97706;
+  font-size: 13px;
+}
+.p-row.line.milestone {
+  background: #fffbeb;
+}
+.grab.off {
+  display: inline-block;
+  width: 10px;
+}

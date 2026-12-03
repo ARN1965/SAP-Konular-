@@ -97,6 +97,20 @@ export interface ExpenseLine {
   qtyInTaskCol?: boolean;
 }
 
+/** Gelir milestone'u durumu: planlı, fatura kesildi, tahsil edildi. */
+export type MilestoneStatus = 'planned' | 'invoiced' | 'collected';
+
+/** Gelir / milestone (ödeme) satırı: bir WBS ya da task'ın altında, tek tarihte tek tutar. */
+export interface Milestone {
+  id: string;
+  ownerId: string; // WBS ya da task
+  name: string;
+  amount: number;
+  currency: Currency;
+  date: ISODate;
+  status: MilestoneStatus;
+}
+
 /** FS: bitişte başla, SS: başlangıçta başla, FF: bitişte bitir, SF: başlangıçta bitir. */
 export type DependencyType = 'FS' | 'SS' | 'FF' | 'SF';
 
@@ -137,6 +151,10 @@ export interface Project {
   laborLines: LaborLine[];
   expenseLines: ExpenseLine[];
   dependencies: Dependency[];
+  /** Gelir milestone'ları; eski dosyalarda yoktur (boş kabul edilir). */
+  milestones?: Milestone[];
+  /** Toplam sözleşme tutarı (ana para biriminde, isteğe bağlı); yoksa milestone toplamı kullanılır. */
+  contractAmount?: number;
   /** Eski dosyalarda yoktur; yoksa boş kabul edilir. */
   timesheet?: TimesheetEntry[];
   /** Gönderilmiş/kilitli personel-ay çiftleri: "kaynakId|YYYY-MM". */

@@ -26,6 +26,9 @@ export function validateProject(x: unknown): Project {
     timesheet: undefined,
     timesheetLocks: undefined,
     holidays: undefined,
+    milestones: Array.isArray(p.milestones)
+      ? p.milestones.map((m) => ({ ...m, name: m.name ?? '', amount: Number(m.amount) || 0, currency: m.currency || p.baseCurrency, status: m.status ?? 'planned' }))
+      : undefined,
     ...normalizeTimesheet(p),
   };
   if (!rootNode(out)) throw new Error('Projede kök WBS bulunamadı.');
@@ -43,7 +46,7 @@ function loadInitial(): { project: Project; fromSample: boolean; warnings: numbe
   return { project: s.project, fromSample: true, warnings: s.warnings.length };
 }
 
-export type Tab = 'plan' | 'kaynak' | 'masraf' | 'timesheet' | 'maliyet' | 'pstablo' | 'dosya';
+export type Tab = 'plan' | 'kaynak' | 'masraf' | 'timesheet' | 'maliyet' | 'gelir' | 'pstablo' | 'dosya';
 
 interface Store {
   project: Project;

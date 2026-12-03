@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
-import type { ExpenseLine, LaborLine } from '../types';
+import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus } from '../types';
 import { CURRENCIES } from '../types';
 import { effectiveRate } from '../lib/calc';
 import { formatDateTR } from '../lib/dates';
 import { ensureExpenseType, updateExpenseLine, updateLaborLine } from '../lib/lines';
 import { useStore } from '../store';
 import { DistButton } from './shared';
-import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
+import { MS_STATUS, MS_STATUS_LABEL, updateMilestone } from '../lib/revenue';
+import { Btn, DateCell, NumCell, SelectCell, TextCell, fmt } from './ui';
 
 interface Common {
   depth: number;
@@ -136,6 +137,45 @@ export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete }: Comm
         </span>
         <DistButton line={line} kind="expense" title={`Aylara dağıtım — ${line.name}`} compact />
         <Btn kind="ghost" title="Satırı sil" onClick={onDelete}>
+          🗑
+        </Btn>
+      </div>
+    </>
+  );
+}
+
+/** Plan tablosunda WBS/task altındaki gelir milestone'u (◆). Kendi tarihi vardır. */
+export function MilestoneCells({ line, depth, nameW, restW, onDelete }: Omit<Common, 'grab'> & { line: Milestone }) {
+  const { update } = useStore();
+  return (
+    <>
+      <div className="c-name" style={{ width: nameW, paddingLeft: 4 + depth * 16 }}>
+        <span className="grab off" />
+        <span className="tgl-sp" />
+        <span className="ln-ico ms" title="Gelir milestone'u">
+          ◆
+        </span>
+        <TextCell className="nm" value={line.name} placeholder="Milestone adı" onCommit={(v) => update((p) => updateMilestone(p, line.id, { name: v }))} />
+      </div>
+      <div className="c-rest" style={{ width: restW }}>
+        <span style={{ width: 128 }} title="Milestone tarihi (gelirin ay sütunu bu tarihten gelir)">
+          <DateCell value={line.date} onCommit={(v) => update((p) => updateMilestone(p, line.id, { date: v }))} />
+        </span>
+        <label className="lf" style={{ width: 110 }} title="Gelir tutarı">
+          <i>Tutar</i>
+          <NumCell value={line.amount} min={0} onCommit={(v) => update((p) => updateMilestone(p, line.id, { amount: v }))} />
+        </label>
+        <span style={{ width: 58 }}>
+          <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateMilestone(p, line.id, { currency: v }))} />
+        </span>
+        <span style={{ width: 118 }}>
+          <SelectCell
+            value={line.status}
+            options={MS_STATUS.map((s) => ({ value: s, label: MS_STATUS_LABEL[s] }))}
+            onChange={(v) => update((p) => updateMilestone(p, line.id, { status: v as MilestoneStatus }))}
+          />
+        </span>
+        <Btn kind="ghost" title="Milestone'u sil" onClick={onDelete}>
           🗑
         </Btn>
       </div>

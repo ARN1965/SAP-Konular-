@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ExpenseLine, LaborLine, PlanNode } from '../types';
+import type { ExpenseLine, LaborLine, Milestone, PlanNode } from '../types';
 import { CURRENCIES } from '../types';
 import { useStore } from '../store';
 import { PS_HEADERS } from '../lib/excel';
@@ -9,17 +9,20 @@ import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, ensureExpenseTyp
 import { addTask, addWbs, childIndex, childrenOf, deleteNode, moveDown, moveNode, moveUp, resetCodes, rootNode, updateNode } from '../lib/tree';
 import { PS_MONTH_COL, applyPsCell, type PsRowRef } from '../lib/psTable';
 import { useGridNav } from './gridNav';
-import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
+import { MS_STATUS, MS_STATUS_LABEL, addMilestone, canMoveMilestone, computeRevenue, deleteMilestone, moveMilestone, updateMilestone } from '../lib/revenue';
+import { ymOf } from '../lib/dates';
+import { Btn, DateCell, NumCell, SelectCell, TextCell, fmt } from './ui';
 
 type Row =
   | { type: 'node'; key: string; node: PlanNode; depth: number }
   | { type: 'labor'; key: string; line: LaborLine; depth: number }
-  | { type: 'expense'; key: string; line: ExpenseLine; depth: number };
+  | { type: 'expense'; key: string; line: ExpenseLine; depth: number }
+  | { type: 'milestone'; key: string; line: Milestone; depth: number };
 
 /** "PS Tasarım" sayfasının düzenlenebilir hali: Plan, Kaynaklar, Masraflar ve Excel çıktısıyla aynı veriyi gösterir. */
 export function PsTableView() {
   const { project, cost, selectedId, selectedLineId, select, selectLine, update, notify, undo, redo } = useStore();
-  const months = cost.months;
+  const months = useMemo(() => computeRevenue(project, cost).months, [project, cost]);
 
   const rows = useMemo(() => {
     const idx = childIndex(project);
@@ -27,6 +30,7 @@ export function PsTableView() {
     const lines = (ownerId: string, depth: number) => {
       for (const l of project.laborLines) if (l.ownerId === ownerId) out.push({ type: 'labor', key: l.id, line: l, depth });
       for (const l of project.expenseLines) if (l.ownerId === ownerId) out.push({ type: 'expense', key: l.id, line: l, depth });
+      for (const l of project.milestones ?? []) if (l.ownerId === ownerId) out.push({ type: 'milestone', key: l.id, line: l, depth });
     };
     const walk = (parentId: string | null, depth: number) => {
       for (const n of idx.get(parentId) ?? []) {
@@ -44,6 +48,7 @@ export function PsTableView() {
     if (!selectedLineId) return null;
     if (project.laborLines.some((l) => l.id === selectedLineId)) return { kind: 'labor' as LineKind, id: selectedLineId };
     if (project.expenseLines.some((l) => l.id === selectedLineId)) return { kind: 'expense' as LineKind, id: selectedLineId };
+    if ((project.milestones ?? []).some((l) => l.id === selectedLineId)) return { kind: 'milestone' as const, id: selectedLineId };
     return null;
   }, [project, selectedLineId]);
 
@@ -87,6 +92,16 @@ export function PsTableView() {
         if (nxt && nxt.id !== r.id) q = moveLineTo(q, kind, r.id, sel.id, nxt.id);
       }
       return q;
+    });
+    if (id) selectLine(id, sel.id);
+  };
+  const addMs = () => {
+    if (!sel) return;
+    let id: string | null = null;
+    update((p) => {
+      const r = addMilestone(p, sel.id);
+      id = r.id;
+      return r.project;
     });
     if (id) selectLine(id, sel.id);
   };
@@ -246,6 +261,52 @@ export function PsTableView() {
     );
   };
 
+  const milestoneRow = (r: Extract<Row, { type: 'milestone' }>) => {
+    const m = r.line;
+    const ym = ymOf(m.date);
+    return (
+      <tr key={r.key} className={`line-row ms-row ${selectedLineId === m.id ? 'sel' : ''}`} onMouseDown={() => selectLine(m.id, m.ownerId)}>
+        <td className="act">
+          <Btn kind="ghost" title="Yukarı taşı" disabled={!canMoveMilestone(project, m.id, -1)} onClick={() => update((p) => moveMilestone(p, m.id, -1))}>
+            ▲
+          </Btn>
+          <Btn kind="ghost" title="Aşağı taşı" disabled={!canMoveMilestone(project, m.id, 1)} onClick={() => update((p) => moveMilestone(p, m.id, 1))}>
+            ▼
+          </Btn>
+          <Btn kind="ghost" title="Milestone'u sil" onClick={() => { update((p) => deleteMilestone(p, m.id)); select(m.ownerId); }}>
+            🗑
+          </Btn>
+        </td>
+        <td />
+        <td style={{ paddingLeft: 6 + r.depth * 14 }}>
+          <TextCell value={m.name} placeholder="Milestone adı" onCommit={(v) => update((p) => updateMilestone(p, m.id, { name: v }))} />
+        </td>
+        <td />
+        <td className="muted" title={MS_STATUS_LABEL[m.status]}>◆ Milestone</td>
+        {Array.from({ length: 6 }, (_, i) => (
+          <td key={i} />
+        ))}
+        <td>
+          <SelectCell value={m.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateMilestone(p, m.id, { currency: v }))} />
+        </td>
+        <td />
+        <td />
+        <td />
+        <td style={{ minWidth: 130 }} title="Milestone tarihi (tutar bu ayın sütununda görünür)">
+          <DateCell value={m.date} onCommit={(v) => update((p) => updateMilestone(p, m.id, { date: v }))} />
+        </td>
+        <td className="muted" style={{ minWidth: 100 }}>
+          <SelectCell value={m.status} options={MS_STATUS.map((s) => ({ value: s, label: MS_STATUS_LABEL[s] }))} onChange={(v) => update((p) => updateMilestone(p, m.id, { status: v as Milestone['status'] }))} />
+        </td>
+        {months.map((mo) => (
+          <td key={mo} className="num" style={{ minWidth: 84 }}>
+            <NumCell value={mo === ym ? m.amount : 0} min={0} title="Başka bir aya tutar yazarsanız milestone o aya taşınır" onCommit={(v) => update((p) => applyPsCell(p, { type: 'milestone', id: m.id }, PS_MONTH_COL + months.indexOf(mo), String(v), months, {}))} />
+          </td>
+        ))}
+      </tr>
+    );
+  };
+
   const expenseRow = (r: Extract<Row, { type: 'expense' }>) => {
     const l = r.line;
     return (
@@ -347,6 +408,9 @@ export function PsTableView() {
         <Btn onClick={() => addLine('expense')} disabled={!sel} title="Seçili task/WBS'in altına masraf satırı ekler">
           + Masraf satırı
         </Btn>
+        <Btn onClick={addMs} disabled={!sel} title="Seçili WBS/task'ın altına gelir milestone'u ekler (Taks Tipi: Milestone)">
+          + Milestone / Gelir
+        </Btn>
         <span className="sep" />
         <Btn onClick={() => update((p) => extendMonthRange(p, months, 'start', addMonths))} title="Tablonun başına bir aylık sütun ekler">
           + Önceki ay
@@ -375,7 +439,7 @@ export function PsTableView() {
               ))}
             </tr>
           </thead>
-          <tbody ref={tbodyRef}>{rows.map((r) => (r.type === 'node' ? nodeRow(r) : r.type === 'labor' ? laborRow(r) : expenseRow(r)))}</tbody>
+          <tbody ref={tbodyRef}>{rows.map((r) => (r.type === 'node' ? nodeRow(r) : r.type === 'labor' ? laborRow(r) : r.type === 'milestone' ? milestoneRow(r) : expenseRow(r)))}</tbody>
         </table>
       </div>
     </div>
