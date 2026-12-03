@@ -2,6 +2,7 @@ import type { Currency, CurveKind, Distribution, ExpenseLine, LaborLine, Project
 import { isWorkday, monthsBetween, toDayNum, ymOf } from './dates';
 import { ancestorIds, rootNode } from './tree';
 import { computeSchedule, type Span } from './schedule';
+import { fxRate, hasMonthlyFx } from './fx';
 
 export type Money = Record<Currency, number>;
 export type MonthlyMoney = Record<Currency, Record<YearMonth, number>>;
@@ -205,23 +206,36 @@ export function computeCosts(p: Project): CostResult {
   return { schedule, lines, nodes, months };
 }
 
-export function toBase(p: Project, cur: Currency, amount: number): number {
+/** Tutarı ana para birimine çevirir; `ym` verilirse o ayın kuru (aylık kur tablosu varsa), yoksa sabit kur kullanılır. */
+export function toBase(p: Project, cur: Currency, amount: number, ym?: YearMonth): number {
   if (cur === p.baseCurrency) return amount;
-  return amount * (p.fx[cur] ?? 1);
+  return amount * fxRate(p, cur, ym);
+}
+
+/** Plan tutarı aya bağlı olmadığından, aylık dağılımın etkin (ağırlıklı ortalama) kuruyla çevrilir. */
+function avgFxRate(p: Project, cur: Currency, mm: Record<YearMonth, number> | undefined): number {
+  if (cur === p.baseCurrency) return 1;
+  if (!hasMonthlyFx(p, cur) || !mm) return fxRate(p, cur);
+  let s = 0;
+  let b = 0;
+  for (const [m, v] of Object.entries(mm)) {
+    s += v;
+    b += v * fxRate(p, cur, m);
+  }
+  return s ? b / s : fxRate(p, cur);
 }
 
 export function bucketPlannedBase(p: Project, b: Bucket): number {
-  return Object.entries(b.planned).reduce((a, [c, v]) => a + toBase(p, c, v), 0);
+  return Object.entries(b.planned).reduce((a, [c, v]) => a + v * avgFxRate(p, c, b.monthly[c]), 0);
 }
 
 export function bucketMonthlyBase(p: Project, b: Bucket, m: YearMonth): number {
-  return Object.entries(b.monthly).reduce((a, [c, mm]) => a + toBase(p, c, mm[m] ?? 0), 0);
+  return Object.entries(b.monthly).reduce((a, [c, mm]) => a + toBase(p, c, mm[m] ?? 0, m), 0);
 }
 
 export function bucketMonthlyTotalBase(p: Project, b: Bucket): number {
-  return Object.entries(b.monthly).reduce((a, [c, mm]) => a + toBase(p, c, sum(mm)), 0);
+  return Object.entries(b.monthly).reduce((a, [c, mm]) => a + Object.entries(mm).reduce((s, [m, v]) => s + toBase(p, c, v, m), 0), 0);
 }
-
 export function nodeTotals(p: Project, cost: CostResult, id: string) {
   const n = cost.nodes.get(id);
   const zero = emptyBucket();

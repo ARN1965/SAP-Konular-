@@ -190,7 +190,9 @@ export function computeActuals(p: Project): Actuals {
 }
 
 export const actualBase = (p: Project, m: Money) => Object.entries(m).reduce((a, [c, v]) => a + toBase(p, c, v), 0);
-export const actualMonthBase = (p: Project, m: MonthlyMoney, ym: YearMonth) => Object.entries(m).reduce((a, [c, mm]) => a + toBase(p, c, mm[ym] ?? 0), 0);
+/** Aylık kur tablosu varsa her ayın kuruyla çevrilmiş toplam gerçekleşen maliyet. */
+export const actualTotalBase = (p: Project, m: MonthlyMoney) => Object.entries(m).reduce((a, [c, mm]) => a + Object.entries(mm).reduce((s, [ym, v]) => s + toBase(p, c, v, ym), 0), 0);
+export const actualMonthBase = (p: Project, m: MonthlyMoney, ym: YearMonth) => Object.entries(m).reduce((a, [c, mm]) => a + toBase(p, c, mm[ym] ?? 0, ym), 0);
 
 /** Kaynak+düğüm için planlanan saatlerin aylık dağılımı (işçilik satırı dağıtımına göre). */
 export function plannedMonthlyHours(p: Project, schedule: Map<string, Span>, resourceId: string, ownerId: string): Record<YearMonth, number> {

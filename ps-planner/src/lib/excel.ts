@@ -13,6 +13,7 @@ import type {
   TimesheetEntry,
   WbsNode,
   YearMonth,
+  FxForecast,
 } from '../types';
 import { flatRows, limitOf } from './timesheet';
 import {
@@ -58,6 +59,7 @@ const SHEET_PLAN = 'Plan';
 const SHEET_DEPS = 'Bağımlılıklar';
 const SHEET_DIST = 'Dağıtım';
 const SHEET_REV = 'Gelirler';
+const SHEET_FX = 'Kurlar';
 const CURVE_CODE: Record<CurveKind, string> = { front: 'ÖN', back: 'ARKA', bell: 'ÇAN', s: 'S', custom: 'ÖZEL' };
 const SHEET_RES = 'Kaynaklar';
 const SHEET_LT = 'İşçilik Türleri';
@@ -319,7 +321,11 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   ];
   for (const [c, v] of Object.entries(p.fx)) if (c !== p.baseCurrency) setRows.push([`Kur ${c}`, v]);
   if (p.contractAmount) setRows.push(['Sözleşme tutarı', p.contractAmount]);
+  for (const [c, f] of Object.entries(p.fxForecast ?? {})) setRows.push([('Kur tahmini ' + c), JSON.stringify(f)]);
   XLSX.utils.book_append_sheet(wb, sheetFromRows(setRows, [22, 28]), SHEET_SET);
+  const fxRows: Cell[][] = [['Para Birimi', 'Ay', 'Kur']];
+  for (const [c, tb] of Object.entries(p.fxMonthly ?? {})) for (const ym of Object.keys(tb).sort()) fxRows.push([c, ym, tb[ym]]);
+  if (fxRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(fxRows, [14, 10, 12]), SHEET_FX);
   const tsSetRows: Cell[][] = [['Ayar', 'Değer 1', 'Değer 2']];
   for (const k of p.timesheetLocks ?? []) {
     const [rid, ym] = k.split('|');
@@ -587,9 +593,26 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     for (const [k, v] of kv) {
       const m = /^kur ([a-z]{3})$/.exec(k);
       if (m && num(v) !== undefined) p.fx[m[1].toUpperCase()] = num(v)!;
+      const fm = /^kur tahmini ([a-z]{3})$/.exec(k);
+      if (fm && typeof v === 'string') {
+        try {
+          const f = JSON.parse(v) as FxForecast;
+          if (f && typeof f.rate === 'number' && typeof f.start === 'string') (p.fxForecast ??= {})[fm[1].toUpperCase()] = { ...f, annualPct: Number(f.annualPct) || 0, method: f.method === 'linear' ? 'linear' : 'compound' };
+        } catch {
+          /* bozuk tahmin parametresi: yok say */
+        }
+      }
     }
   }
   p.fx[p.baseCurrency] = 1;
+  const fxSheet = findSheet(wb, SHEET_FX);
+  if (fxSheet)
+    for (const r of sheetRows(fxSheet).slice(1)) {
+      const c = str(r[0]).toUpperCase();
+      const ym = str(r[1]);
+      const v = num(r[2]);
+      if (c && /^\d{4}-\d{2}$/.test(ym) && v !== undefined && v > 0) ((p.fxMonthly ??= {})[c] ??= {})[ym] = v;
+    }
   const ltSheet = findSheet(wb, SHEET_LT);
   if (ltSheet)
     for (const r of sheetRows(ltSheet).slice(1)) {

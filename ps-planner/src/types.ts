@@ -98,6 +98,18 @@ export interface ExpenseLine {
 }
 
 /** Gelir milestone'u durumu: planlı, fatura kesildi, tahsil edildi. */
+/** Kur tahmini parametreleri: başlangıç ayında ate, sonra yıllık artış (yıl bazında ayrı oran girilebilir). */
+export interface FxForecast {
+  start: YearMonth;
+  rate: number;
+  annualPct: number;
+  /** Belirli yıllar için farklı yıllık artış % (yoksa nnualPct). */
+  yearly?: Record<string, number>;
+  method: 'compound' | 'linear';
+  /** true ise varsayım olarak işaretlenir (kullanıcı verisi değil). */
+  assumption?: boolean;
+}
+
 export type MilestoneStatus = 'planned' | 'invoiced' | 'collected';
 
 /** Gelir / milestone (ödeme) satırı: bir WBS ya da task'ın altında, tek tarihte tek tutar. */
@@ -152,6 +164,10 @@ export interface Project {
   expenseLines: ExpenseLine[];
   dependencies: Dependency[];
   /** Gelir milestone'ları; eski dosyalarda yoktur (boş kabul edilir). */
+  /** Aylık kur tablosu: fxMonthly[para birimi][yyyy-aa] = 1 birim = kaç ana para birimi. Yoksa sabit x kullanılır. */
+  fxMonthly?: Record<Currency, Record<YearMonth, number>>;
+  /** Aylık kur tablosunu üreten tahmin parametreleri (yalnızca bilgi/yeniden üretim için saklanır). */
+  fxForecast?: Record<Currency, FxForecast>;
   milestones?: Milestone[];
   /** Toplam sözleşme tutarı (ana para biriminde, isteğe bağlı); yoksa milestone toplamı kullanılır. */
   contractAmount?: number;

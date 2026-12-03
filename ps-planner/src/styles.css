@@ -412,3 +412,11 @@ table.grid td.sticky {
   font: inherit;
   text-decoration: underline;
 }
+
+.badge.warn { background: #fff8c5; color: #7d4e00; border: 1px solid #d4a72c; }
+.fx-cards { display: flex; flex-wrap: wrap; gap: 12px; margin: 8px 0; }
+.fx-card { border: 1px solid var(--border, #d0d7de); border-radius: 8px; padding: 8px 12px; background: var(--panel, #fff); }
+.fx-title { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.fx-form { margin-bottom: 6px; align-items: flex-end; }
+.fx-in { display: inline-block; width: 90px; vertical-align: middle; }
+.fx-assume { background: #ddf4ff; border: 1px solid #54aeff; border-radius: 6px; padding: 6px 10px; margin: 8px 0; }

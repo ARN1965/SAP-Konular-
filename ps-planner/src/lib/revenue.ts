@@ -1,5 +1,6 @@
 import type { Currency, ISODate, Milestone, MilestoneStatus, Project, YearMonth } from '../types';
 import { monthsBetween, normalizeStart, firstOfMonth, ymOf } from './dates';
+import { fxRate, hasMonthlyFx } from './fx';
 import { toBase, bucketMonthlyBase, type CostResult, type Money, type MonthlyMoney } from './calc';
 import { ancestorIds, expandChain, getNode, rootNode, uid } from './tree';
 
@@ -94,6 +95,8 @@ export interface RevenueResult {
   months: YearMonth[];
   /** Ana para biriminde aylık gelir / maliyet / kâr serileri. */
   series: RevenueMonth[];
+  /** Kur etkisi: aylık kurla hesaplanan toplam eksi ilk ayın sabit kuruyla hesaplanan toplam (ana para birimi). */
+  fxEffect: { revenue: number; cost: number; profit: number };
 }
 
 export function computeRevenue(p: Project, cost: CostResult): RevenueResult {
@@ -111,7 +114,7 @@ export function computeRevenue(p: Project, cost: CostResult): RevenueResult {
     const ym = ymOf(m.date);
     monthOf.set(m.id, ym);
     total[m.currency] = (total[m.currency] ?? 0) + m.amount;
-    byStatusBase[m.status] += toBase(p, m.currency, m.amount);
+    byStatusBase[m.status] += toBase(p, m.currency, m.amount, ym);
     for (const id of [m.ownerId, ...ancestorIds(p, m.ownerId)]) {
       const n = node(id);
       n.total[m.currency] = (n.total[m.currency] ?? 0) + m.amount;
@@ -119,7 +122,7 @@ export function computeRevenue(p: Project, cost: CostResult): RevenueResult {
       mm[ym] = (mm[ym] ?? 0) + m.amount;
     }
   }
-  const totalBase = Object.entries(total).reduce((a, [c, v]) => a + toBase(p, c, v), 0);
+  const totalBase = byStatusBase.planned + byStatusBase.invoiced + byStatusBase.collected;
   const contractFromInput = !!p.contractAmount && p.contractAmount > 0;
   const contractBase = contractFromInput ? p.contractAmount! : totalBase;
 
@@ -134,7 +137,7 @@ export function computeRevenue(p: Project, cost: CostResult): RevenueResult {
   let cumRevenue = 0;
   let cumCost = 0;
   const series = months.map<RevenueMonth>((month) => {
-    const revenue = Object.entries(rn?.monthly ?? {}).reduce((a, [c, mm]) => a + toBase(p, c, mm[month] ?? 0), 0);
+    const revenue = Object.entries(rn?.monthly ?? {}).reduce((a, [c, mm]) => a + toBase(p, c, mm[month] ?? 0, month), 0);
     const c = rc ? bucketMonthlyBase(p, rc.labor, month) + bucketMonthlyBase(p, rc.expense, month) : 0;
     cumRevenue += revenue;
     cumCost += c;
@@ -149,16 +152,33 @@ export function computeRevenue(p: Project, cost: CostResult): RevenueResult {
       cumProfit: cumRevenue - cumCost,
     };
   });
-  return { milestones, monthOf, nodes, total, totalBase, contractBase, contractFromInput, byStatusBase, months, series };
+  const fxEffect = fxEffectOf(p, rn, rc, months, series);
+  return { milestones, monthOf, nodes, total, totalBase, contractBase, contractFromInput, byStatusBase, months, series, fxEffect };
+}
+
+function fxEffectOf(p: Project, rn: RevenueNode | undefined, rc: CostResult['nodes'] extends Map<string, infer V> ? V | undefined : never, months: YearMonth[], series: RevenueMonth[]) {
+  if (!Object.keys(p.fxMonthly ?? {}).some((c) => hasMonthlyFx(p, c)) || !months.length) return { revenue: 0, cost: 0, profit: 0 };
+  const fx: Record<string, number> = { ...p.fx };
+  for (const c of Object.keys(p.fxMonthly ?? {})) fx[c] = fxRate(p, c, months[0]);
+  const ref: Project = { ...p, fx, fxMonthly: undefined };
+  let revenue = 0;
+  let cost = 0;
+  for (const month of months) {
+    revenue += Object.entries(rn?.monthly ?? {}).reduce((a, [c, mm]) => a + toBase(ref, c, mm[month] ?? 0), 0);
+    cost += rc ? bucketMonthlyBase(ref, rc.labor, month) + bucketMonthlyBase(ref, rc.expense, month) : 0;
+  }
+  const sr = series.reduce((a, s) => a + s.revenue, 0);
+  const sc = series.reduce((a, s) => a + s.cost, 0);
+  return { revenue: sr - revenue, cost: sc - cost, profit: sr - sc - (revenue - cost) };
 }
 
 /** Milestone tutarı sözleşme tutarının yüzde kaçı (0-100). */
 export function percentOfContract(p: Project, r: RevenueResult, m: Milestone): number {
-  return r.contractBase ? (toBase(p, m.currency, m.amount) / r.contractBase) * 100 : 0;
+  return r.contractBase ? (toBase(p, m.currency, m.amount, r.monthOf.get(m.id) ?? ymOf(m.date)) / r.contractBase) * 100 : 0;
 }
 
 /** Yüzde girilince milestone tutarını (kendi para biriminde, kuruş hassasiyetinde) hesaplar. */
-export function amountFromPercent(p: Project, r: RevenueResult, currency: Currency, percent: number): number {
-  const fx = currency === p.baseCurrency ? 1 : p.fx[currency] || 1;
+export function amountFromPercent(p: Project, r: RevenueResult, currency: Currency, percent: number, ym?: YearMonth): number {
+  const fx = fxRate(p, currency, ym) || 1;
   return Math.round(((r.contractBase * percent) / 100 / fx) * 100) / 100;
 }

@@ -1,10 +1,13 @@
 import { useMemo } from 'react';
 import { useStore } from '../store';
 import { flatten, rootNode, ancestorIds } from '../lib/tree';
-import { actualBase, actualMonthBase, computeActuals, OVERRUN_RATIO, overrun } from '../lib/timesheet';
+import { actualTotalBase, actualMonthBase, computeActuals, OVERRUN_RATIO, overrun } from '../lib/timesheet';
 import { bucketMonthlyBase, monthTotalsByCurrency, nodeTotals, nodeTotalsByCurrency } from '../lib/calc';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
+import { rebaseFx } from '../lib/fx';
+import { computeRevenue } from '../lib/revenue';
+import { FxPanel } from './FxPanel';
 import { NumCell, SelectCell, fmt, fmtZ } from './ui';
 
 export function CostView() {
@@ -50,13 +53,7 @@ export function CostView() {
     ),
   );
 
-  const changeBase = (nb: string) =>
-    update((p) => {
-      const k = p.fx[nb] ?? 1;
-      const fx: Record<string, number> = {};
-      for (const c of new Set([...Object.keys(p.fx), p.baseCurrency, nb])) fx[c] = c === nb ? 1 : (p.fx[c] ?? 1) / k;
-      return { ...p, baseCurrency: nb, fx };
-    });
+  const changeBase = (nb: string) => update((p) => rebaseFx(p, nb, computeRevenue(p, cost).months));
 
   return (
     <div className="page">
@@ -82,6 +79,8 @@ export function CostView() {
         ))}
       </div>
       <p className="muted">Kurlar örnek değerlerdir; kendi kurunuzu girin. Excel'e aktarılan sayılar para birimi bazında kalır, kur yalnızca bu özet ekranı ve "Ayarlar" sayfası içindir.</p>
+
+      <FxPanel currencies={others} />
 
       <div className="kpis">
         <div className="kpi">
@@ -169,7 +168,7 @@ export function CostView() {
               {rows.map((r) => {
                 const a = actuals.nodes.get(r.node.id);
                 const planned = nodeTotals(project, cost, r.node.id).plannedLabor;
-                const act = a ? actualBase(project, a.cost) : 0;
+                const act = a ? actualTotalBase(project, a.monthlyCost) : 0;
                 const hrs = plannedHours.get(r.node.id) ?? 0;
                 const flag = overrun(act, planned) || (act > 0 && planned === 0);
                 return (

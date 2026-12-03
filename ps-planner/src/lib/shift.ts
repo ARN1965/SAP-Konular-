@@ -1,6 +1,7 @@
 import type { Distribution, ISODate, Project, YearMonth } from '../types';
 import { addDays, addMonths, normalizeStart, toDayNum, ymIndex, ymOf } from './dates';
 import { applyDependencies } from './schedule';
+import { shiftFx } from './fx';
 
 /** Projenin mevcut başlangıcı: en erken task başlangıcı (task yoksa proje başlangıç tarihi). */
 export function currentProjectStart(p: Project): ISODate {
@@ -54,6 +55,7 @@ export function shiftProject(p: Project, newStart: ISODate): Project {
     const [res, ym] = k.split('|');
     return `${res}|${addMonths(ym, months)}`;
   });
+  Object.assign(next, shiftFx(p, months));
   if (p.holidays) next.holidays = p.holidays.map(moveDay);
   if (p.monthRange) next.monthRange = { start: addMonths(p.monthRange.start, months), end: addMonths(p.monthRange.end, months) };
   return p.autoSchedule ? applyDependencies(next) : next;

@@ -9,6 +9,16 @@ import { normalizeTimesheet } from './lib/timesheet';
 const KEY = 'ps-planner:v1:project';
 const MAX_HISTORY = 100;
 
+function normalizeFxMonthly(x: Project['fxMonthly']): Project['fxMonthly'] {
+  if (!x || typeof x !== 'object') return undefined;
+  const out: NonNullable<Project['fxMonthly']> = {};
+  for (const [c, t] of Object.entries(x)) {
+    const e = Object.entries(t ?? {}).filter(([k, v]) => /^\d{4}-\d{2}$/.test(k) && Number(v) > 0).map(([k, v]) => [k, Number(v)] as const);
+    if (e.length) out[c] = Object.fromEntries(e);
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 export function validateProject(x: unknown): Project {
   const p = x as Project;
   if (!p || p.version !== 1 || !Array.isArray(p.nodes) || !Array.isArray(p.laborLines) || !Array.isArray(p.expenseLines)) {
@@ -21,6 +31,7 @@ export function validateProject(x: unknown): Project {
     expenseTypes: p.expenseTypes ?? [],
     dependencies: (p.dependencies ?? []).map((d) => ({ ...d, type: d.type ?? 'FS', lag: d.lag ?? 0 })),
     fx: { [p.baseCurrency]: 1, ...(p.fx ?? {}) },
+    fxMonthly: normalizeFxMonthly(p.fxMonthly),
     autoSchedule: p.autoSchedule ?? true,
     calendar: p.calendar ?? 'work5',
     timesheet: undefined,

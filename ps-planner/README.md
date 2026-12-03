@@ -104,6 +104,19 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 - **Plan ve PS tablosu:** milestone satırları WBS'in altında ◆ simgesiyle görünür; Gantt'ta tarihine ◆ işareti konur (durumuna göre renk, sürüklenmez; tarih satırdan düzenlenir). Plan'da **+ Milestone**, PS tablosunda **+ Milestone / Gelir** düğmeleri seçili satırın altına ekler. PS tablosunda tutarı başka bir ayın sütununa yazarsanız milestone o ayın ilk iş gününe taşınır; tarihi gg.aa.yyyy olarak da yapıştırabilirsiniz. WBS'e bağlı milestone, WBS tarih aralığını da genişletir.
 - **Excel:** Taks Tipi = Milestone satırları (tutar, para birimi ve tutarın bulunduğu ay sütunu) içe aktarılır; tarih ay sütunundan türetilir (ayın ilk iş günü). Dışa aktarımda aynı satırlar yazılır; ayrıca Gelirler (tam tarih, durum) sayfası ve Ayarlarda Sözleşme tutarı bulunur, böylece gidiş-dönüş tam olur. Yeni örnek dosyadaki gibi 14. sütundan sonra bir **Toplam** sütunu (O) da yazılır; eski düzendeki (ay sütunları hemen sonra başlayan) dosyalar da açılır. Proje başlangıcı kaydırılınca milestone tarihleri de aynı farkla kayar.
 
+## Kur tahmini ve aylık kurlar
+
+**Maliyet özeti** sekmesindeki "Kur tahmini ve aylık kurlar" bölümü, tek sabit kur yerine **her proje ayı için ayrı kur** kullanmanızı sağlar. Maliyet özeti, Gelirler, kâr/nakit akışı ve Timesheet gerçekleşen maliyeti dahil tüm TRY çevirmeleri **ilgili ayın kuruyla** yapılır.
+
+- **Kur tahmini**: para birimi başına Başlangıç kuru, Başlangıç ayı, Yıllık artış % ve Yöntem girilir, **Tahmini üret** ile aylık tablo oluşur.
+  - *Bileşik* (varsayılan): aylık oran = (1 + yıllık %)^(1/12) − 1 (%17 için yaklaşık %1,31/ay); yıllık artış aylara eşit bölünür. *Doğrusal*: her ay başlangıç kurunun yıllık %/12'si eklenir.
+  - **Yıla göre yıllık artış %**: 2027, 2028... için ayrı oran girilebilir (varsayılan her yıl aynı oran; 2028 de %17 ile devam eder). Tablo, projenin tüm aylarını (2028 dahil) kapsar.
+- **Örnek proje**: USD başlangıç **51**, yıllık **%17 bileşik**, başlangıç ayı = proje başlangıcı (Oca-2027, ilk ay kuru 51). "Şu an 51" bilgisi bugünü ifade ettiği için ilk proje ayına uygulanmıştır; başlangıç kuru/ayı alanlarından değiştirebilirsiniz. Tahmin kullanıcı varsayımıdır; EUR gibi diğer para birimleri için kullanıcı verisi yoktur, sabit kurla ("Sabit kur · varsayım" rozeti) kalır ve aynı araçla tahmin üretilebilir.
+- **Aylık kur tablosu**: her hücre elle düzenlenebilir, Excel'den (para birimi satırı × ay sütunları) çok hücreli yapıştırılabilir (Tab/Enter/ok tuşları, Ctrl+Z/Y). Başlangıç öncesi aylar başlangıç kurunda, tablo sonrası aylar son ay değerinde tutulur. "Sabit kura dön" tabloyu siler.
+- **Gelirler** sekmesi üstünde kur varsayımı ("USD/TRY: 51 (01/2027) → … · %17/yıl bileşik") ve **kur etkisi** (aylık kurla hesaplanan gelir/maliyet/kâr ile ilk ayın sabit kuruyla hesaplananın farkı) görünür.
+- Tablo olmayan eski dosyalar eski sabit kurla aynen çalışır. Proje başlangıcını kaydırınca kur ayları da kayar. Ana para birimi değişince tablo yeniden hesaplanır (tahmin parametreleri silinir).
+- **Excel/JSON**: "Kurlar" sayfası (Para Birimi | Ay | Kur) ve Ayarlar sayfasındaki "Kur tahmini <PB>" satırları (parametreler) gidiş-dönüşte korunur.
+
 ## Excel düzeni
 
 Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:
@@ -127,7 +140,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # 56 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş)
+npm test           # 98 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 

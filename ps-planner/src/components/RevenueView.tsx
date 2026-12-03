@@ -4,6 +4,7 @@ import { flatten, rootNode } from '../lib/tree';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
 import { toBase } from '../lib/calc';
+import { fxSummary, hasMonthlyFx } from '../lib/fx';
 import {
   MS_STATUS,
   MS_STATUS_LABEL,
@@ -40,6 +41,8 @@ export function RevenueView() {
   const profitTotal = rev.totalBase - (cur[cur.length - 1]?.cumCost ?? 0);
   const totalCost = cur[cur.length - 1]?.cumCost ?? 0;
   const marginTotal = rev.totalBase ? (profitTotal / rev.totalBase) * 100 : null;
+  const fxCurs = Object.keys(project.fxMonthly ?? {}).filter((c) => hasMonthlyFx(project, c) && c !== base);
+  const fmtSigned = (n: number) => (n > 0 ? '+' : '') + fmt(n);
   const wbsRows = rows.filter((r) => rev.nodes.has(r.node.id));
 
   return (
@@ -48,6 +51,17 @@ export function RevenueView() {
       <p className="lead">
         Milestone (ödeme) satırlarını girin; gelirler WBS bazında toplanır ve maliyetle karşılaştırılır. Plan ekranından da ◆ Milestone ekleyebilirsiniz, iki ekran aynı veriyi düzenler.
       </p>
+
+      {fxCurs.length > 0 && (
+        <div className="fx-assume" data-testid="fx-assumption">
+          <b>Kur varsayımı:</b> {fxCurs.map((c) => fxSummary(project, c, months)).join(' · ')}
+          {rev.fxEffect.profit !== 0 && (
+            <span data-testid="fx-effect">
+              {' '}· <b>Kur etkisi</b> (ilk ay kuruna göre): gelir {fmtSigned(rev.fxEffect.revenue)}, maliyet {fmtSigned(rev.fxEffect.cost)}, kâr {fmtSigned(rev.fxEffect.profit)} {base}
+            </span>
+          )}
+        </div>
+      )}
 
       <div className="kpis">
         <div className="kpi">
@@ -152,7 +166,7 @@ export function RevenueView() {
                     value={Math.round(percentOfContract(project, rev, m) * 100) / 100}
                     min={0}
                     max={100}
-                    onCommit={(v) => update((p) => updateMilestone(p, m.id, { amount: amountFromPercent(p, rev, m.currency, v) }))}
+                    onCommit={(v) => update((p) => updateMilestone(p, m.id, { amount: amountFromPercent(p, rev, m.currency, v, rev.monthOf.get(m.id)) }))}
                     title="Yüzde girince tutar sözleşme tutarından hesaplanır"
                   />
                 </td>
@@ -163,7 +177,7 @@ export function RevenueView() {
                     onChange={(v) => update((p) => updateMilestone(p, m.id, { status: v as typeof m.status }))}
                   />
                 </td>
-                <td className="num">{fmt(toBase(project, m.currency, m.amount))}</td>
+                <td className="num">{fmt(toBase(project, m.currency, m.amount, rev.monthOf.get(m.id)))}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   <Btn kind="ghost" disabled={!canMoveMilestone(project, m.id, -1)} onClick={() => update((p) => moveMilestone(p, m.id, -1))} title="Yukarı">
                     ▲
@@ -207,7 +221,7 @@ export function RevenueView() {
             )}
             {wbsRows.map((r) => {
               const n = rev.nodes.get(r.node.id)!;
-              const vals = months.map((m) => Object.entries(n.monthly).reduce((a, [c, mm]) => a + toBase(project, c, mm[m] ?? 0), 0));
+              const vals = months.map((m) => Object.entries(n.monthly).reduce((a, [c, mm]) => a + toBase(project, c, mm[m] ?? 0, m), 0));
               const tot = vals.reduce((a, b) => a + b, 0);
               return (
                 <tr key={r.node.id} className={r.depth === 0 ? 'wbs-row' : ''}>
