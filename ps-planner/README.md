@@ -98,6 +98,21 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 - **⤢ Tam ekran:** başlığı ve sekmeleri gizleyip planı tüm pencereye yayar; **Esc** veya aynı düğme ile çıkılır (tam ekranda ↶/↷ geri al/yinele düğmeleri araç çubuğundadır).
 - Araç çubuğu dar pencerede alt satıra sarılır. Kaynak yükü ve PS tablosu bölümlerinde tablo alanı sağ alt köşesinden dikey olarak büyütülebilir.
 
+## Sütun başlıklarından filtreleme (Excel otomatik filtresi gibi)
+
+Plan tablosunda **WBS / Task, Tip, Başlangıç, Süre, Bitiş, % ve Öncül** başlıklarının yanında küçük bir **▼** simgesi vardır (sütun sınırını sürükleme alanından ayrıdır; çift tıklama/boyutlandırma aynen çalışır). Tıklayınca menü açılır:
+
+- **Tip**: onay kutuları — WBS, İşçilik task'ı, Masraf task'ı, Personel satırı, Masraf satırı, Milestone.
+- **WBS / Task**: metin içerir (ad, kod, malzeme, personel); ayrıca para birimi, personel, işçilik türü (P1/P2/P3) listeleri ve "⚠ yalnız uyarısı olanlar".
+- **Başlangıç / Bitiş**: tarih aralığı (≥ / ≤). **Süre / %**: en az–en çok. **Öncül**: Hepsi / var / yok.
+- Filtreli sütun başlığı mavi vurgulanır; araç çubuğunda **aktif filtre sayısı** ve **Filtreleri temizle** düğmesi bulunur. Menü Esc / dışarı tıklama / **Tamam** ile kapanır.
+- Birden çok sütun filtresi **VE** ile birleşir. Eşleşen satırların üst WBS'leri bağlam için gösterilir (filtre sırasında daraltma yok sayılır, alt satırlar görünür). **Gantt aynı filtrelenmiş satırları** gösterir.
+- Güvenlik: filtre aktifken satır **taşıma/girinti/sürükleme devre dışıdır** (gizli satırların sırası bozulmasın); ekleme ve silme çalışır (yeni satır filtreye uymuyorsa bilgi verilir). Filtre yalnız görünümdür, veriyi değiştirmez ve kaydedilmez.
+
+## WBS altındaki doğrudan masraf satırları
+
+"Yurtiçi Seyahat Giderleri" gibi doğrudan WBS altındaki masraf satırları Plan tablosunda **Tip = Masraf** gösterir ve bir *masraf task'ı* gibi davranır: başlangıç, süre ve bitiş düzenlenebilir (varsayılan olarak WBS aralığı gösterilir; değiştirince satır kendi aralığını kazanır, **↺** ile WBS aralığına döner). Aylık dağılım bu aralığa göre yapılır; elle girilen aylar aralık dışındaysa ⚠ uyarısı çıkar. Task altındaki satırlar tarihini task'tan alır (salt okunur). Excel'de bu tarihler `Satır Tarihleri` sayfasında saklanır; sayfa yoksa (SAP dosyası) tarih aylık dağılımdan türetilir. Proje kaydırılınca bu tarihler de kayar; PS tablosunda tarihler salt okunurdur (Plan'da düzenleyin).
+
 ## Gelirler (milestone)
 
 - **Gelirler sekmesi:** ◆ Milestone listesi (WBS/task, ad, tarih, tutar, para birimi, **% sözleşme**, durum, TRY karşılığı) doğrudan düzenlenir; **◆ Milestone ekle** yeni satırı Plan'da seçili WBS/task'ın (yoksa *Finansman* WBS'inin) altına ekler. Yüzdeyi değiştirmek tutarı sözleşme tutarına göre hesaplar. Sözleşme tutarı varsayılan olarak milestone toplamıdır, istenirse elle girilir. Altta WBS × ay gelir tablosu (para birimi bazında + kurla TRY), toplam gelir/maliyet/kâr/marj, duruma göre tutarlar ve gelir–maliyet grafiği/tablosu bulunur. Maliyet (işçilik + masraf aylık dağılımı) kurlarla TRY'ye çevrilir; gelir maliyet toplamlarına **karışmaz**.
@@ -140,7 +155,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # 98 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini)
+npm test           # 109 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 

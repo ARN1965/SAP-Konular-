@@ -2,8 +2,9 @@ import type { ReactNode } from 'react';
 import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus } from '../types';
 import { CURRENCIES } from '../types';
 import { effectiveRate } from '../lib/calc';
-import { formatDateTR } from '../lib/dates';
-import { ensureExpenseType, updateExpenseLine, updateLaborLine } from '../lib/lines';
+import { formatDateTR, workdaysBetween } from '../lib/dates';
+import { lineSpanKey } from '../lib/schedule';
+import { ensureExpenseType, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
 import { useStore } from '../store';
 import { DistButton } from './shared';
 import { MS_STATUS, MS_STATUS_LABEL, updateMilestone } from '../lib/revenue';
@@ -15,6 +16,8 @@ interface Common {
   restW: number;
   grab: ReactNode;
   onDelete: () => void;
+  /** Plan tablosundaki Tip/Başlangıç/Süre/Bitiş sütun genişlikleri; satır bu sütunları gerçek hücrelerle doldurur. */
+  cols: { type: number; start: number; dur: number; end: number };
 }
 
 /** Satırın tarihleri bağlı olduğu task'tan (WBS ise alt task'lardan) gelir; burada yalnızca gösterilir. */
@@ -30,8 +33,54 @@ export function InheritedDates({ ownerId, outside }: { ownerId: string; outside?
   );
 }
 
+/**
+ * Alt satırın Tip / Başlangıç / Süre / Bitiş hücreleri (tablo sütunlarıyla hizalı).
+ * Task'a bağlı satırlar tarihleri task'tan miras alır (salt okunur); doğrudan WBS altındaki masraf satırı
+ * ise "masraf task'ı" gibi kendi tarih aralığını girebilir (boş bırakılırsa WBS aralığını izler).
+ */
+function SpanCells({ ownerId, line, kind, cols, outside }: { ownerId: string; line: { id: string }; kind: 'labor' | 'expense'; cols: Common['cols']; outside?: boolean }) {
+  const { project, cost, update } = useStore();
+  const own = kind === 'expense' && project.nodes.find((n) => n.id === ownerId)?.kind === 'wbs';
+  const el = kind === 'expense' ? project.expenseLines.find((x) => x.id === line.id) : undefined;
+  const sp = cost.schedule.get(lineSpanKey(cost.schedule, { id: line.id, ownerId }));
+  const warn = outside ? 'Elle girilmiş aylık tutarlar tarih aralığının dışında kalıyor (aylık dağılımı kontrol edin)' : undefined;
+  const inh = own && !el?.start ? 'inh' : '';
+  const hint = own ? (el?.start ? 'Bu satırın kendi tarih aralığı (↺ ile WBS aralığına döner)' : 'WBS tarih aralığı gösteriliyor; değiştirirseniz satır kendi tarihini kazanır') : "Başlangıç/bitiş bağlı olduğu task'tan gelir (salt okunur)";
+  const dur = sp ? workdaysBetween(sp.start, sp.end, project.calendar) : 0;
+  return (
+    <>
+      <div className="c-type" style={{ width: cols.type }}>
+        <span className={`badge ${kind === 'labor' ? 'labor' : 'exp'}`} title={kind === 'labor' ? 'İşçilik' : 'Masraf'}>
+          {kind === 'labor' ? 'İşçilik' : 'Masraf'}
+        </span>
+        {own && el?.start && (
+          <button className="tgl" title="Kendi tarihini kaldır: WBS aralığını izlesin" onClick={() => update((p) => setExpenseSpan(p, line.id, sp, null))}>
+            ↺
+          </button>
+        )}
+      </div>
+      <div className={`c-date ${inh} ${outside ? 'warn' : ''}`} style={{ width: cols.start }} title={warn ?? hint}>
+        {own && sp ? (
+          <DateCell value={sp.start} onCommit={(v) => update((p) => setExpenseSpan(p, line.id, sp, { start: v }))} />
+        ) : (
+          <span className="ro">
+            {outside ? '⚠ ' : ''}
+            {sp ? formatDateTR(sp.start) : ''}
+          </span>
+        )}
+      </div>
+      <div className={`c-dur ${inh}`} style={{ width: cols.dur }} title={hint}>
+        {own && sp ? <NumCell value={dur} decimals={0} min={1} onCommit={(v) => update((p) => setExpenseSpan(p, line.id, sp, { duration: Math.max(1, Math.round(v)) }))} /> : <span className="ro">{sp ? dur : ''}</span>}
+      </div>
+      <div className={`c-date ${inh}`} style={{ width: cols.end }} title={hint}>
+        {own && sp ? <DateCell value={sp.end} onCommit={(v) => update((p) => setExpenseSpan(p, line.id, sp, { end: v }))} /> : <span className="ro">{sp ? formatDateTR(sp.end) : ''}</span>}
+      </div>
+    </>
+  );
+}
+
 /** Plan tablosunda task/WBS altındaki "Personel" (işçilik) satırı. */
-export function LaborCells({ line, depth, nameW, restW, grab, onDelete }: Common & { line: LaborLine }) {
+export function LaborCells({ line, depth, nameW, restW, grab, onDelete, cols }: Common & { line: LaborLine }) {
   const { project, cost, update } = useStore();
   const res = project.resources.find((r) => r.id === line.resourceId);
   const lt = project.laborTypes.find((t) => t.id === res?.laborTypeId);
@@ -55,13 +104,13 @@ export function LaborCells({ line, depth, nameW, restW, grab, onDelete }: Common
           {lt?.code ?? '-'}
         </span>
       </div>
+      <SpanCells ownerId={line.ownerId} line={line} kind="labor" cols={cols} outside={lc?.outside} />
       <div className="c-rest" style={{ width: restW }}>
-        <InheritedDates ownerId={line.ownerId} outside={lc?.outside} />
-        <label className="lf" style={{ width: 92 }} title="Work (saat)">
+        <label className="lf" style={{ width: 78 }} title="Work (saat)">
           <i>Work</i>
           <NumCell value={line.workHours} min={0} onCommit={(v) => update((p) => updateLaborLine(p, line.id, { workHours: v }))} />
         </label>
-        <label className={`lf ${line.rateOverride !== undefined ? 'ovr' : ''}`} style={{ width: 118 }} title={line.rateOverride !== undefined ? `Bu satıra özel ücret (kaynak ücreti: ${fmt(base)})` : 'Saatlik ücret (kaynaktan gelir; değiştirirseniz yalnız bu satır için geçerli olur)'}>
+        <label className={`lf ${line.rateOverride !== undefined ? 'ovr' : ''}`} style={{ width: 100 }} title={line.rateOverride !== undefined ? `Bu satıra özel ücret (kaynak ücreti: ${fmt(base)})` : 'Saatlik ücret (kaynaktan gelir; değiştirirseniz yalnız bu satır için geçerli olur)'}>
           <i>Ücret</i>
           <NumCell
             value={rate}
@@ -82,7 +131,7 @@ export function LaborCells({ line, depth, nameW, restW, grab, onDelete }: Common
 }
 
 /** Plan tablosunda task/WBS altındaki masraf satırı. */
-export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete }: Common & { line: ExpenseLine }) {
+export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete, cols }: Common & { line: ExpenseLine }) {
   const { cost, update } = useStore();
   const lc = cost.lines.get(line.id);
   return (
@@ -116,20 +165,20 @@ export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete }: Comm
           />
         </span>
       </div>
+      <SpanCells ownerId={line.ownerId} line={line} kind="expense" cols={cols} outside={lc?.outside} />
       <div className="c-rest" style={{ width: restW }}>
-        <InheritedDates ownerId={line.ownerId} outside={lc?.outside} />
-        <label className="lf" style={{ width: 74 }} title="Miktar">
+        <label className="lf" style={{ width: 66 }} title="Miktar">
           <i>Mkt</i>
           <NumCell value={line.quantity} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { quantity: v }))} />
         </label>
-        <span style={{ width: 44 }} className="lf-unit">
+        <span style={{ width: 38 }} className="lf-unit">
           <TextCell value={line.unit} title="Ölçü birimi" onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { unit: v }))} />
         </span>
-        <label className="lf" style={{ width: 92 }} title="Birim fiyat">
+        <label className="lf" style={{ width: 80 }} title="Birim fiyat">
           <i>Fiyat</i>
           <NumCell value={line.unitPrice} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { unitPrice: v }))} />
         </label>
-        <span style={{ width: 58 }}>
+        <span style={{ width: 54 }}>
           <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateExpenseLine(p, line.id, { currency: v }))} />
         </span>
         <span className="amt" title="Planlanan tutar">
@@ -145,7 +194,7 @@ export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete }: Comm
 }
 
 /** Plan tablosunda WBS/task altındaki gelir milestone'u (◆). Kendi tarihi vardır. */
-export function MilestoneCells({ line, depth, nameW, restW, onDelete }: Omit<Common, 'grab'> & { line: Milestone }) {
+export function MilestoneCells({ line, depth, nameW, restW, onDelete, cols }: Omit<Common, 'grab'> & { line: Milestone }) {
   const { update } = useStore();
   return (
     <>
@@ -157,18 +206,27 @@ export function MilestoneCells({ line, depth, nameW, restW, onDelete }: Omit<Com
         </span>
         <TextCell className="nm" value={line.name} placeholder="Milestone adı" onCommit={(v) => update((p) => updateMilestone(p, line.id, { name: v }))} />
       </div>
-      <div className="c-rest" style={{ width: restW }}>
-        <span style={{ width: 128 }} title="Milestone tarihi (gelirin ay sütunu bu tarihten gelir)">
-          <DateCell value={line.date} onCommit={(v) => update((p) => updateMilestone(p, line.id, { date: v }))} />
+      <div className="c-type" style={{ width: cols.type }}>
+        <span className="badge ms" title="Gelir milestone'u">
+          Milestone
         </span>
-        <label className="lf" style={{ width: 110 }} title="Gelir tutarı">
+      </div>
+      <div className="c-date" style={{ width: cols.start }} title="Milestone tarihi (gelirin ay sütunu bu tarihten gelir)">
+        <DateCell value={line.date} onCommit={(v) => update((p) => updateMilestone(p, line.id, { date: v }))} />
+      </div>
+      <div className="c-dur" style={{ width: cols.dur }} />
+      <div className="c-date" style={{ width: cols.end }}>
+        <span className="ro">{formatDateTR(line.date)}</span>
+      </div>
+      <div className="c-rest" style={{ width: restW }}>
+        <label className="lf" style={{ width: 96 }} title="Gelir tutarı">
           <i>Tutar</i>
           <NumCell value={line.amount} min={0} onCommit={(v) => update((p) => updateMilestone(p, line.id, { amount: v }))} />
         </label>
-        <span style={{ width: 58 }}>
+        <span style={{ width: 54 }}>
           <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateMilestone(p, line.id, { currency: v }))} />
         </span>
-        <span style={{ width: 118 }}>
+        <span style={{ width: 100 }}>
           <SelectCell
             value={line.status}
             options={MS_STATUS.map((s) => ({ value: s, label: MS_STATUS_LABEL[s] }))}

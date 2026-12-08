@@ -53,7 +53,18 @@ export function computeSchedule(p: Project): Map<string, Span> {
     return acc;
   };
   walk(null);
+  // Doğrudan WBS altındaki masraf satırlarının kendi tarih aralığı (satır id'si ile anahtarlanır)
+  for (const l of p.expenseLines) {
+    if (!l.start || !(l.durationDays && l.durationDays > 0)) continue;
+    if (p.nodes.find((n) => n.id === l.ownerId)?.kind !== 'wbs') continue;
+    out.set(l.id, { start: l.start, end: endDate(l.start, l.durationDays, p.calendar), progress: 0 });
+  }
   return out;
+}
+
+/** Satırın tarih aralığının `schedule` içindeki anahtarı: kendi tarihi varsa satır id'si, yoksa bağlı olduğu düğüm. */
+export function lineSpanKey(schedule: Map<string, Span>, l: { id: string; ownerId: string }): string {
+  return schedule.has(l.id) ? l.id : l.ownerId;
 }
 
 export const DEP_TYPES: DependencyType[] = ['FS', 'SS', 'FF', 'SF'];

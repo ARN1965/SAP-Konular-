@@ -5,6 +5,7 @@ import { useStore } from '../store';
 import { PS_HEADERS } from '../lib/excel';
 import { addMonths, formatDateTR, monthLabel } from '../lib/dates';
 import { effectiveRate } from '../lib/calc';
+import { lineSpanKey } from '../lib/schedule';
 import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, ensureExpenseType, extendMonthRange, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine, type LineKind } from '../lib/lines';
 import { addTask, addWbs, childIndex, childrenOf, deleteNode, moveDown, moveNode, moveUp, resetCodes, rootNode, updateNode } from '../lib/tree';
 import { PS_MONTH_COL, applyPsCell, type PsRowRef } from '../lib/psTable';
@@ -122,8 +123,8 @@ export function PsTableView() {
     update((p) => setLineMonth(p, kind, id, ym, v, cur));
   };
 
-  const dateCells = (ownerId: string | undefined, title: string) => {
-    const sp = ownerId ? cost.schedule.get(ownerId) : undefined;
+  const dateCells = (ownerId: string | undefined, title: string, lineId?: string) => {
+    const sp = ownerId ? cost.schedule.get(lineId ? lineSpanKey(cost.schedule, { id: lineId, ownerId }) : ownerId) : undefined;
     return [sp?.start, sp?.end].map((d, i) => (
       <td key={'d' + i} className="muted ro-date" title={title} style={{ minWidth: 86, whiteSpace: 'nowrap' }}>
         {d ? formatDateTR(d) : ''}
@@ -131,7 +132,7 @@ export function PsTableView() {
     ));
   };
   const monthCells = (kind: LineKind, id: string) => [
-    ...dateCells(cost.lines.get(id)?.ownerId, "Başlangıç/bitiş bağlı olduğu task'tan gelir (salt okunur)"),
+    ...dateCells(cost.lines.get(id)?.ownerId, "Başlangıç/bitiş bağlı olduğu task'tan gelir; WBS altındaki masraf satırının kendi tarihi Plan sekmesinden girilir (salt okunur)", kind === 'expense' ? id : undefined),
     ...months.map((m) => (
       <td key={m} className="num" style={{ minWidth: 84 }}>
         <NumCell value={cost.lines.get(id)?.monthly[m] ?? 0} min={0} onCommit={(v) => setMonth(kind, id, m, v)} />

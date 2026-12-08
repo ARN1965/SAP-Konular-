@@ -47,7 +47,11 @@ export function shiftProject(p: Project, newStart: ISODate): Project {
     startDate: newStart,
     nodes: p.nodes.map((n) => (n.kind === 'task' ? { ...n, start: normalizeStart(moveDay(n.start), p.calendar) } : n)),
     laborLines: p.laborLines.map((l) => ({ ...l, distribution: shiftDistribution(l.distribution, months) })),
-    expenseLines: p.expenseLines.map((l) => ({ ...l, distribution: shiftDistribution(l.distribution, months) })),
+    expenseLines: p.expenseLines.map((l) => ({
+      ...l,
+      distribution: shiftDistribution(l.distribution, months),
+      ...(l.start ? { start: normalizeStart(moveDay(l.start), p.calendar) } : {}),
+    })),
   };
   if (p.timesheet) next.timesheet = p.timesheet.map((e) => ({ ...e, date: moveDay(e.date) }));
   if (p.milestones) next.milestones = p.milestones.map((m) => ({ ...m, date: moveDay(m.date) }));

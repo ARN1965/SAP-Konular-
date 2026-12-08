@@ -5,6 +5,7 @@ import { addMonths, formatDateTR, monthLabel } from '../lib/dates';
 import { addExpenseLine, canMoveLine, deleteLine, ensureExpenseType, extendMonthRange, moveLine, moveLineTo, updateExpenseLine } from '../lib/lines';
 import { EXP_COL, METHODS, METHOD_LABEL, expenseAmount, methodOf, pasteExpenseGrid, setDistributionMethod, setExpenseAmount, type DistMethod } from '../lib/expenses';
 import { flatten, uid } from '../lib/tree';
+import { lineSpanKey } from '../lib/schedule';
 import { DistButton, nodePath } from './shared';
 import { useGridNav } from './gridNav';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
@@ -163,7 +164,7 @@ export function ExpensesView() {
           <tbody ref={tbodyRef}>
             {lines.map((l) => {
               const lc = cost.lines.get(l.id);
-              const sp = cost.schedule.get(l.ownerId);
+              const sp = cost.schedule.get(lineSpanKey(cost.schedule, l));
               const diff = Math.round(((lc?.distributed ?? 0) - expenseAmount(l)) * 100) / 100;
               const wOff = lc?.weightSum !== undefined && Math.abs(lc.weightSum - 100) > 0.005;
               return (

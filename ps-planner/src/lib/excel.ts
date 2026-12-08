@@ -31,7 +31,7 @@ import {
 } from './dates';
 import { computeCosts, evenSplit, expenseLinePlanned, laborLinePlanned } from './calc';
 import { MS_STATUS_LABEL, computeRevenue, milestonesOf, monthDate } from './revenue';
-import { applyDependencies, computeSchedule } from './schedule';
+import { applyDependencies, computeSchedule, lineSpanKey } from './schedule';
 import { childIndex, renumber, uid } from './tree';
 
 // ---- SAP PS tablosu sütun düzeni (ekteki "PS-Tasarım.xlsx") ----
@@ -58,6 +58,7 @@ export const SHEET_MAIN = 'PS Tasarım';
 const SHEET_PLAN = 'Plan';
 const SHEET_DEPS = 'Bağımlılıklar';
 const SHEET_DIST = 'Dağıtım';
+const SHEET_LDATES = 'Satır Tarihleri';
 const SHEET_REV = 'Gelirler';
 const SHEET_FX = 'Kurlar';
 const CURVE_CODE: Record<CurveKind, string> = { front: 'ÖN', back: 'ARKA', bell: 'ÇAN', s: 'S', custom: 'ÖZEL' };
@@ -188,6 +189,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     rows.push([...row, ...cells]);
   };
   const distRows: Cell[][] = [['Satır no (PS Tasarım)', 'Yöntem', 'Eğri', 'İlk ay', 'Son ay', 'Ağırlıklar % (ay=yüzde;...)']];
+  const ldRows: Cell[][] = [['Satır no (PS Tasarım)', 'Başlangıç', 'Süre (iş günü)']];
   const noteDist = (d: Distribution) => {
     if (d.mode !== 'curve') return;
     const w = d.curve === 'custom' ? Object.entries(d.weights ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([m, v]) => `${m}=${v}`).join(';') : '';
@@ -230,6 +232,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
       row[C.price] = l.unitPrice;
       pushRow(row, monthCells(l.id));
       noteDist(l.distribution);
+      if (l.start && l.durationDays) ldRows.push([rows.length, l.start, l.durationDays]);
     }
     for (const m of milestonesOf(p).filter((x) => x.ownerId === ownerId)) {
       const row = blank();
@@ -289,6 +292,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   }
   XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14, 16]), SHEET_DEPS);
   if (distRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(distRows, [20, 10, 10, 10, 10, 60]), SHEET_DIST);
+  if (ldRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(ldRows, [20, 12, 14]), SHEET_LDATES);
   if (revRows.length > 1) {
     const rs = sheetFromRows(revRows, [20, 12, 16]);
     for (let i = 1; i < revRows.length; i++) {
@@ -735,6 +739,30 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     cursor = addDays(endDate(n.start, n.durationDays, p.calendar), 1);
   }
 
+  // Doğrudan WBS altındaki masraf satırları: kendi tarih aralığı (Excel'de "Satır Tarihleri" sayfasından, yoksa aylık tutarların ay aralığından)
+  const ownDates = new Map<string, { start: string; dur: number }>();
+  const ldSheet = findSheet(wb, SHEET_LDATES);
+  if (ldSheet)
+    for (const r of sheetRows(ldSheet).slice(1)) {
+      const id = rowOfLine.get(num(r[0]) ?? -1);
+      const s = parseDateCell(r[1]);
+      const dn = num(r[2]);
+      if (id && s && dn !== undefined && dn > 0) ownDates.set(id, { start: s, dur: Math.round(dn) });
+    }
+  for (const l of p.expenseLines) {
+    if (p.nodes.find((n) => n.id === l.ownerId)?.kind !== 'wbs') continue;
+    const od = ownDates.get(l.id);
+    if (od) {
+      l.start = od.start;
+      l.durationDays = od.dur;
+      continue;
+    }
+    const ms = monthsOfDistribution(l.distribution, rawMonthly.get(l.id) ?? {}).sort();
+    if (!ms.length) continue;
+    l.start = normalizeStart(firstOfMonth(ms[0]), p.calendar);
+    l.durationDays = Math.max(1, workdaysBetween(l.start, lastOfMonth(ms[ms.length - 1]), p.calendar));
+  }
+
   // Bağımlılıklar
   const depSheet = findSheet(wb, SHEET_DEPS);
   if (depSheet) {
@@ -869,12 +897,12 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
 /** Aylık değerleri eşit dağılan ve task'ın tüm ay aralığını kaplayan satırlar task tarihlerini izler. */
 function inheritTaskDates(p: Project): Project {
   const sched = computeSchedule(p);
-  const follows = (l: { ownerId: string; distribution: Distribution }) => {
+  const follows = (l: { id: string; ownerId: string; distribution: Distribution }) => {
     const d = l.distribution;
-    const sp = sched.get(l.ownerId);
+    const sp = sched.get(lineSpanKey(sched, l));
     return d.mode === 'even' && !!sp && d.start === ymOf(sp.start) && d.end === ymOf(sp.end);
   };
-  const fix = <T extends { ownerId: string; distribution: Distribution }>(ls: T[]): T[] => ls.map((l) => (follows(l) ? { ...l, distribution: { mode: 'task' } as Distribution } : l));
+  const fix = <T extends { id: string; ownerId: string; distribution: Distribution }>(ls: T[]): T[] => ls.map((l) => (follows(l) ? { ...l, distribution: { mode: 'task' } as Distribution } : l));
   return { ...p, laborLines: fix(p.laborLines), expenseLines: fix(p.expenseLines) };
 }
 

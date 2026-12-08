@@ -10,7 +10,7 @@ export type PlanRow =
 export type NodeRow = Extract<PlanRow, { type: 'node' }>;
 
 /** Plan tablosu satırları: WBS/task ağacı; istenirse her düğümün altında işçilik ve masraf satırları. */
-export function planRows(p: Project, showLines: boolean): PlanRow[] {
+export function planRows(p: Project, showLines: boolean, expandAll = false): PlanRow[] {
   const idx = childIndex(p);
   const labor = new Map<string, LaborLine[]>();
   const expense = new Map<string, ExpenseLine[]>();
@@ -22,7 +22,7 @@ export function planRows(p: Project, showLines: boolean): PlanRow[] {
   const walk = (parent: string | null, depth: number) => {
     for (const n of idx.get(parent) ?? []) {
       out.push({ type: 'node', key: n.id, node: n, depth });
-      if (n.collapsed) continue;
+      if (n.collapsed && !expandAll) continue;
       if (showLines) {
         for (const l of labor.get(n.id) ?? []) out.push({ type: 'labor', key: l.id, line: l, ownerId: n.id, depth: depth + 1 });
         for (const l of expense.get(n.id) ?? []) out.push({ type: 'expense', key: l.id, line: l, ownerId: n.id, depth: depth + 1 });

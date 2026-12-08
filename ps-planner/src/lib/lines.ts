@@ -1,4 +1,5 @@
 import type { ExpenseLine, LaborLine, Project, YearMonth } from '../types';
+import { normalizeStart, workdaysBetween } from './dates';
 import { expandChain, uid } from './tree';
 
 export type LineKind = 'labor' | 'expense';
@@ -37,6 +38,26 @@ export function updateLaborLine(p: Project, id: string, patch: Partial<LaborLine
 
 export function updateExpenseLine(p: Project, id: string, patch: Partial<ExpenseLine>): Project {
   return { ...p, expenseLines: p.expenseLines.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
+}
+
+/**
+ * Doğrudan WBS altındaki masraf satırının kendi tarih aralığını değiştirir. `current` satırın o anki (miras ya da kendi)
+ * aralığıdır; `null` verilirse kendi tarihi silinir ve satır yeniden WBS aralığını izler.
+ */
+export function setExpenseSpan(
+  p: Project,
+  id: string,
+  current: { start: string; end: string } | undefined,
+  patch: { start?: string; end?: string; duration?: number } | null,
+): Project {
+  if (!patch) return updateExpenseLine(p, id, { start: undefined, durationDays: undefined });
+  const l = p.expenseLines.find((x) => x.id === id);
+  if (!l) return p;
+  const start = normalizeStart(patch.start ?? l.start ?? current?.start ?? p.startDate, p.calendar);
+  let dur = l.durationDays ?? (current ? workdaysBetween(current.start, current.end, p.calendar) : 1);
+  if (patch.duration !== undefined) dur = patch.duration;
+  else if (patch.end) dur = workdaysBetween(start, patch.end, p.calendar);
+  return updateExpenseLine(p, id, { start, durationDays: Math.max(1, Math.round(dur)) });
 }
 
 export function deleteLine(p: Project, kind: LineKind, id: string): Project {
@@ -80,7 +101,10 @@ export function moveLineTo(p: Project, kind: LineKind, id: string, ownerId: stri
     const rest = arr.filter((x) => x.id !== id);
     let at = beforeId ? rest.findIndex((x) => x.id === beforeId) : -1;
     if (at < 0) at = rest.length;
-    rest.splice(at, 0, { ...cur, ownerId });
+    const toTask = p.nodes.find((n) => n.id === ownerId)?.kind === 'task';
+    // Kendi tarihi yalnızca doğrudan WBS altındaki masraf satırında anlamlıdır
+    const moved = (toTask ? { ...cur, ownerId, start: undefined, durationDays: undefined } : { ...cur, ownerId }) as T;
+    rest.splice(at, 0, moved);
     return rest;
   };
   const next = kind === 'labor' ? { ...p, laborLines: place(p.laborLines) } : { ...p, expenseLines: place(p.expenseLines) };

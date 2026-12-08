@@ -4,6 +4,7 @@ import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
 import { getNode } from '../lib/tree';
 import { CURVE_LABEL, effectiveRate } from '../lib/calc';
+import { lineSpanKey } from '../lib/schedule';
 import { useStore } from '../store';
 import { DistributionEditor } from './DistributionEditor';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
@@ -50,7 +51,7 @@ export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor'
           title={props.title}
           planned={lc.planned}
           currency={lc.currency}
-          ownerId={props.line.ownerId}
+          ownerId={lineSpanKey(cost.schedule, props.line)}
           distribution={props.line.distribution}
           onSave={save}
           onClose={() => setOpen(false)}

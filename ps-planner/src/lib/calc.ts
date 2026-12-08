@@ -1,7 +1,7 @@
 import type { Currency, CurveKind, Distribution, ExpenseLine, LaborLine, Project, Resource, YearMonth } from '../types';
 import { isWorkday, monthsBetween, toDayNum, ymOf } from './dates';
 import { ancestorIds, rootNode } from './tree';
-import { computeSchedule, type Span } from './schedule';
+import { computeSchedule, lineSpanKey, type Span } from './schedule';
 import { fxRate, hasMonthlyFx } from './fx';
 
 export type Money = Record<Currency, number>;
@@ -194,8 +194,9 @@ export function computeCosts(p: Project): CostResult {
   }
   for (const l of p.expenseLines) {
     const planned = expenseLinePlanned(l);
-    const monthly = distributeLine(p, l.distribution, l.ownerId, planned, schedule);
-    add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly), outside: outsideTask(l.distribution, l.ownerId, monthly), ...weightInfo(l.distribution, l.ownerId) });
+    const key = lineSpanKey(schedule, l);
+    const monthly = distributeLine(p, l.distribution, key, planned, schedule);
+    add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly), outside: outsideTask(l.distribution, key, monthly), ...weightInfo(l.distribution, key) });
   }
   const set = new Set<YearMonth>();
   for (const lc of lines.values()) for (const m of Object.keys(lc.monthly)) set.add(m);

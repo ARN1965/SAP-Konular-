@@ -28,12 +28,14 @@ import { PredCell } from './DepEditor';
 import { ExpenseCells, LaborCells, MilestoneCells } from './PlanLineRow';
 import { addMilestone, canMoveMilestone, deleteMilestone, moveMilestone } from '../lib/revenue';
 import { clamp, trackDrag, usePref } from './resize';
+import { FilterMenu, colActive, type FilterCol } from './PlanFilterMenu';
+import { EMPTY_FILTER, activeCount, filterRows, type PlanFilter } from '../lib/planFilter';
 
 type DropPos = 'before' | 'after' | 'inside';
 
 type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred';
-const DEFAULT_COLS: Record<ColKey, number> = { name: 300, type: 76, start: 118, dur: 68, end: 118, pct: 52, pred: 110 };
-const MIN_COL: Record<ColKey, number> = { name: 120, type: 50, start: 90, dur: 44, end: 90, pct: 36, pred: 60 };
+const DEFAULT_COLS: Record<ColKey, number> = { name: 280, type: 74, start: 108, dur: 58, end: 108, pct: 48, pred: 290 };
+const MIN_COL: Record<ColKey, number> = { name: 120, type: 56, start: 90, dur: 44, end: 90, pct: 40, pred: 60 };
 
 export function PlanView() {
   const s = useStore();
@@ -41,8 +43,14 @@ export function PlanView() {
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
   const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
-  const [storedCols, setCols] = usePref<Record<ColKey, number>>('plan-cols', DEFAULT_COLS);
+  const [storedCols, setCols] =   usePref<Record<ColKey, number>>('plan-cols2', DEFAULT_COLS);
   const cols = { ...DEFAULT_COLS, ...storedCols };
+    const [filter, setFilter] = useState<PlanFilter>(EMPTY_FILTER);
+    const [fmenu, setFmenu] = useState<{ col: FilterCol; rect: DOMRect } | null>(null);
+    const nFilters = activeCount(filter);
+    const filtering = nFilters > 0;
+    const lineCols = { type: cols.type, start: cols.start, dur: cols.dur, end: cols.end };
+    const lineRestW = cols.pct + cols.pred;
   const [detailH, setDetailH] = usePref<number | null>('plan-detail-h', null);
   const planRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
@@ -67,10 +75,28 @@ export function PlanView() {
       onDoubleClick={() => setCols({ ...cols, [k]: DEFAULT_COLS[k] })}
     />
   );
+  const fb = (c: FilterCol, label: string) => (
+    <button
+      className={`flt-btn ${colActive(filter, c) ? 'on' : ''}`}
+      title={`${label} sütununu filtrele`}
+      aria-label={`${label} filtresi`}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+        setFmenu((m) => (m?.col === c ? null : { col: c, rect }));
+      }}
+    >
+      ▼
+    </button>
+  );
+  const hc = (c: FilterCol) => (colActive(filter, c) ? 'flt-on' : '');
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragLine, setDragLine] = useState<{ kind: LineKind; id: string } | null>(null);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
-  const rows = useMemo(() => planRows(project, showLines), [project, showLines]);
+  const rows = useMemo(
+    () => (filtering ? filterRows(project, cost, planRows(project, true, true), filter) : planRows(project, showLines)),
+    [project, cost, showLines, filter, filtering],
+  );
   const range = useMemo(() => computeRange(rows, cost.schedule, zoom), [rows, cost.schedule, zoom]);
   const root = rootNode(project)!;
   const sel = getNode(project, selectedId);
@@ -107,6 +133,7 @@ export function PlanView() {
       return r.project;
     });
     if (id) selectLine(id, sel.id);
+    filterNote();
   };
 
   const doAddMilestone = () => {
@@ -118,6 +145,7 @@ export function PlanView() {
       return r.project;
     });
     if (id) selectLine(id, sel.id);
+    filterNote();
   };
 
   const doAddWbs = () => {
@@ -128,6 +156,7 @@ export function PlanView() {
       return r.project;
     });
     select(id);
+    filterNote();
   };
   const doAddTask = (taskType: 'labor' | 'expense') => {
     let id = '';
@@ -137,7 +166,9 @@ export function PlanView() {
       return r.project;
     });
     select(id);
+    filterNote();
   };
+
   const doDelete = () => {
     if (selLine) {
       update((p) => (selLine.kind === 'milestone' ? deleteMilestone(p, selLine.id) : deleteLine(p, selLine.kind, selLine.id)));
@@ -155,7 +186,16 @@ export function PlanView() {
     else if (sel) update((p) => (dir < 0 ? moveUp(p, sel.id) : moveDown(p, sel.id)));
   };
   const canMove = (dir: -1 | 1) =>
-    selLine ? (selLine.kind === 'milestone' ? canMoveMilestone(project, selLine.id, dir) : canMoveLine(project, selLine.kind, selLine.id, dir)) : !!sel;
+    filtering
+      ? false
+      : selLine
+        ? selLine.kind === 'milestone'
+          ? canMoveMilestone(project, selLine.id, dir)
+          : canMoveLine(project, selLine.kind, selLine.id, dir)
+        : !!sel;
+  const filterNote = () => {
+    if (filtering) notify('Filtre açık: yeni satır filtreye uymuyorsa listede görünmeyebilir ("Filtreleri temizle" ile tümünü görün).');
+  };
   const allCollapsed = project.nodes.filter((n) => n.kind === 'wbs' && n.parentId !== null).every((n) => n.kind === 'wbs' && n.collapsed);
   const toggleAll = () =>
     update((p) => ({ ...p, nodes: p.nodes.map((n) => (n.kind === 'wbs' && n.parentId !== null ? { ...n, collapsed: !allCollapsed } : n)) }));
@@ -192,7 +232,8 @@ export function PlanView() {
             line={r.line}
             depth={r.depth}
             nameW={cols.name}
-            restW={leftW - cols.name}
+            restW={lineRestW}
+            cols={lineCols}
             onDelete={() => {
               update((p) => deleteMilestone(p, r.line.id));
               select(r.ownerId);
@@ -205,8 +246,8 @@ export function PlanView() {
     const grab = (
       <span
         className="grab"
-        draggable
-        title="Sürükleyerek başka bir task/WBS'e ya da başka sıraya taşıyın"
+        draggable={!filtering}
+        title={filtering ? 'Filtre açıkken sürükleyerek taşıma kapalıdır (önce filtreleri temizleyin)' : "Sürükleyerek başka bir task/WBS'e ya da başka sıraya taşıyın"}
         onDragStart={(e) => {
           setDragLine({ kind: r.type, id: r.line.id });
           e.dataTransfer.effectAllowed = 'move';
@@ -223,7 +264,8 @@ export function PlanView() {
     const common = {
       depth: r.depth,
       nameW: cols.name,
-      restW: leftW - cols.name,
+      restW: lineRestW,
+      cols: lineCols,
       grab,
       onDelete: () => {
         update((p) => deleteLine(p, r.type, r.line.id));
@@ -261,6 +303,14 @@ export function PlanView() {
         ))}
       </datalist>
       <div className="toolbar">
+        {filtering && (
+          <span className="flt-bar" title="Sütun başlıklarındaki ▼ simgeleriyle kurulan filtreler (VE ile birleşir)">
+            Filtre <span className="badge-n">{nFilters}</span>
+            <Btn kind="ghost" onClick={() => setFilter(EMPTY_FILTER)} title="Tüm sütun filtrelerini kaldırır">
+              Filtreleri temizle
+            </Btn>
+          </span>
+        )}
         <Btn onClick={doAddWbs} title="Seçili WBS'in altına yeni WBS elemanı ekler">
           + WBS
         </Btn>
@@ -289,10 +339,10 @@ export function PlanView() {
         <Btn onClick={() => move(1)} disabled={!canMove(1)} title="Aşağı taşı">
           ↓
         </Btn>
-        <Btn onClick={() => sel && update((p) => outdent(p, sel.id))} disabled={!sel || !!selLine || !canOutdent(project, sel.id)} title="Bir üst seviyeye al">
+        <Btn onClick={() => sel && update((p) => outdent(p, sel.id))} disabled={!sel || !!selLine || filtering || !canOutdent(project, sel.id)} title="Bir üst seviyeye al">
           ⇤
         </Btn>
-        <Btn onClick={() => sel && update((p) => indent(p, sel.id))} disabled={!sel || !!selLine || !canIndent(project, sel.id)} title="Bir önceki WBS'in altına al">
+        <Btn onClick={() => sel && update((p) => indent(p, sel.id))} disabled={!sel || !!selLine || filtering || !canIndent(project, sel.id)} title="Bir önceki WBS'in altına al">
           ⇥
         </Btn>
         <Btn onClick={toggleAll}>{allCollapsed ? 'Tümünü aç' : 'Tümünü kapat'}</Btn>
@@ -331,6 +381,7 @@ export function PlanView() {
           {s.focus ? '⤡ Tam ekrandan çık (Esc)' : '⤢ Tam ekran'}
         </Btn>
       </div>
+      {fmenu && <FilterMenu col={fmenu.col} anchor={fmenu.rect} project={project} filter={filter} onChange={setFilter} onClose={() => setFmenu(null)} />}
       <div className="split">
         <div className="plan-inner">
           <div className="plan-left" style={{ width: leftW + 2 }}>
@@ -341,32 +392,39 @@ export function PlanView() {
               onDoubleClick={() => setCols(DEFAULT_COLS)}
             />
             <div className="p-head" style={{ height: HEAD_H }}>
-              <div className="c-name" style={colStyle('name')}>
+              <div className={`c-name ${hc('name')}`} style={colStyle('name')}>
                 WBS / Task
+                {fb('name', 'WBS / Task')}
                 {rz('name')}
               </div>
-              <div className="c-type" style={colStyle('type')}>
+              <div className={`c-type ${hc('type')}`} style={colStyle('type')}>
                 Tip
+                {fb('type', 'Tip')}
                 {rz('type')}
               </div>
-              <div className="c-date" style={colStyle('start')}>
+              <div className={`c-date ${hc('start')}`} style={colStyle('start')}>
                 Başlangıç
+                {fb('start', 'Başlangıç')}
                 {rz('start')}
               </div>
-              <div className="c-dur" style={colStyle('dur')}>
-                Süre (gün)
+              <div className={`c-dur ${hc('dur')}`} style={colStyle('dur')} title="Süre (iş günü)">
+                Süre
+                {fb('dur', 'Süre')}
                 {rz('dur')}
               </div>
-              <div className="c-date" style={colStyle('end')}>
+              <div className={`c-date ${hc('end')}`} style={colStyle('end')}>
                 Bitiş
+                {fb('end', 'Bitiş')}
                 {rz('end')}
               </div>
-              <div className="c-pct" style={colStyle('pct')}>
+              <div className={`c-pct ${hc('pct')}`} style={colStyle('pct')}>
                 %
+                {fb('pct', '%')}
                 {rz('pct')}
               </div>
-              <div className="c-pred" style={colStyle('pred')} title="Öncül: satır no + tür (FS/SS/FF/SF) + gecikme, örn. 3FS+2">
+              <div className={`c-pred ${hc('pred')}`} style={colStyle('pred')} title="Öncül: satır no + tür (FS/SS/FF/SF) + gecikme, örn. 3FS+2">
                 Öncül
+                {fb('pred', 'Öncül')}
                 {rz('pred')}
               </div>
             </div>
@@ -406,7 +464,7 @@ export function PlanView() {
                     </span>
                     <span
                       className="grab"
-                      draggable={n.parentId !== null}
+                      draggable={n.parentId !== null && !filtering}
                       title="Sürükleyerek taşıyın"
                       onDragStart={(e) => {
                         setDragId(n.id);

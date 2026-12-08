@@ -1,0 +1,184 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { CURRENCIES, type Project } from '../types';
+import { CATEGORIES, CATEGORY_LABEL, isActive, type FilterKey, type PlanFilter, type RowCategory } from '../lib/planFilter';
+
+export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred';
+
+/** Hangi filtre alanları hangi sütun başlığından yönetilir. */
+export const COL_FILTER_KEYS: Record<FilterCol, FilterKey[]> = {
+  name: ['name', 'currencies', 'resources', 'laborTypes', 'warnOnly'],
+  type: ['types'],
+  start: ['start'],
+  dur: ['dur'],
+  end: ['end'],
+  pct: ['pct'],
+  pred: ['pred'],
+};
+
+export const colActive = (f: PlanFilter, c: FilterCol) => COL_FILTER_KEYS[c].some((k) => isActive(f, k));
+
+const num = (s: string): number | undefined => {
+  const v = parseFloat(s.replace(',', '.'));
+  return Number.isFinite(v) ? v : undefined;
+};
+
+function toggle<T>(arr: T[] | undefined, v: T, on: boolean): T[] | undefined {
+  const s = new Set(arr ?? []);
+  if (on) s.add(v);
+  else s.delete(v);
+  return s.size ? [...s] : undefined;
+}
+
+function Checks<T extends string>({ items, value, onChange }: { items: { id: T; label: string }[]; value: T[] | undefined; onChange: (v: T[] | undefined) => void }) {
+  return (
+    <div className="flt-checks">
+      {items.map((it) => (
+        <label key={it.id}>
+          <input type="checkbox" checked={!!value?.includes(it.id)} onChange={(e) => onChange(toggle(value, it.id, e.target.checked))} /> {it.label}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+/** Sütun başlığındaki ▼ simgesine tıklayınca açılan Excel otomatik filtresi benzeri menü. */
+export function FilterMenu({
+  col,
+  anchor,
+  project,
+  filter,
+  onChange,
+  onClose,
+}: {
+  col: FilterCol;
+  anchor: DOMRect;
+  project: Project;
+  filter: PlanFilter;
+  onChange: (f: PlanFilter) => void;
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>({ left: anchor.left, top: anchor.bottom + 2 });
+  const set = (patch: Partial<PlanFilter>) => onChange({ ...filter, ...patch });
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const left = Math.max(4, Math.min(anchor.left, window.innerWidth - w - 4));
+    let top = anchor.bottom + 2;
+    if (top + h > window.innerHeight - 4) top = Math.max(4, anchor.top - h - 2);
+    setPos({ left, top });
+  }, [anchor, col]);
+
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      const t = e.target as HTMLElement;
+      if (ref.current && !ref.current.contains(t) && !t.closest('.flt-btn')) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [onClose]);
+
+  const clear = () => {
+    const next = { ...filter };
+    for (const k of COL_FILTER_KEYS[col]) delete next[k];
+    onChange(next);
+  };
+
+  const range = (k: 'dur' | 'pct', label: string) => (
+    <div className="flt-range">
+      <label>
+        En az
+        <input type="number" aria-label={`${label} en az`} value={filter[k]?.min ?? ''} onChange={(e) => set({ [k]: { ...filter[k], min: num(e.target.value) } })} />
+      </label>
+      <label>
+        En çok
+        <input type="number" aria-label={`${label} en çok`} value={filter[k]?.max ?? ''} onChange={(e) => set({ [k]: { ...filter[k], max: num(e.target.value) } })} />
+      </label>
+    </div>
+  );
+  const dates = (k: 'start' | 'end') => (
+    <div className="flt-range">
+      <label>
+        ≥ (şundan sonra)
+        <input type="date" aria-label={`${k === 'start' ? 'Başlangıç' : 'Bitiş'} ≥`} value={filter[k]?.from ?? ''} onChange={(e) => set({ [k]: { ...filter[k], from: e.target.value || undefined } })} />
+      </label>
+      <label>
+        ≤ (şundan önce)
+        <input type="date" aria-label={`${k === 'start' ? 'Başlangıç' : 'Bitiş'} ≤`} value={filter[k]?.to ?? ''} onChange={(e) => set({ [k]: { ...filter[k], to: e.target.value || undefined } })} />
+      </label>
+    </div>
+  );
+
+  const title: Record<FilterCol, string> = {
+    name: 'WBS / Task filtresi',
+    type: 'Tip filtresi',
+    start: 'Başlangıç filtresi',
+    dur: 'Süre (iş günü) filtresi',
+    end: 'Bitiş filtresi',
+    pct: '% tamamlanma filtresi',
+    pred: 'Öncül filtresi',
+  };
+
+  return createPortal(
+    <div ref={ref} className="flt-menu" role="dialog" aria-label={title[col]} style={{ left: pos.left, top: pos.top }} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="flt-title">{title[col]}</div>
+      {col === 'name' && (
+        <>
+          <input
+            className="flt-text"
+            autoFocus
+            placeholder="Ad, kod, malzeme, personel içerir…"
+            value={filter.name ?? ''}
+            onChange={(e) => set({ name: e.target.value || undefined })}
+          />
+          <div className="flt-sub">Para birimi</div>
+          <Checks items={CURRENCIES.map((c) => ({ id: c as string, label: c }))} value={filter.currencies} onChange={(v) => set({ currencies: v })} />
+          <div className="flt-sub">Personel</div>
+          <Checks items={project.resources.map((r) => ({ id: r.id, label: r.name }))} value={filter.resources} onChange={(v) => set({ resources: v })} />
+          <div className="flt-sub">İşçilik türü</div>
+          <Checks items={project.laborTypes.map((t) => ({ id: t.id, label: t.code }))} value={filter.laborTypes} onChange={(v) => set({ laborTypes: v })} />
+          <label className="flt-one">
+            <input type="checkbox" checked={!!filter.warnOnly} onChange={(e) => set({ warnOnly: e.target.checked || undefined })} /> ⚠ Yalnız uyarısı olanlar
+          </label>
+        </>
+      )}
+      {col === 'type' && <Checks<RowCategory> items={CATEGORIES.map((c) => ({ id: c, label: CATEGORY_LABEL[c] }))} value={filter.types} onChange={(v) => set({ types: v })} />}
+      {col === 'start' && dates('start')}
+      {col === 'end' && dates('end')}
+      {col === 'dur' && range('dur', 'Süre')}
+      {col === 'pct' && range('pct', '%')}
+      {col === 'pred' && (
+        <div className="flt-checks">
+          {([undefined, 'has', 'none'] as const).map((v) => (
+            <label key={v ?? 'all'}>
+              <input type="radio" name="flt-pred" checked={filter.pred === v} onChange={() => set({ pred: v })} /> {v === 'has' ? 'Öncülü var' : v === 'none' ? 'Öncülü yok' : 'Hepsi'}
+            </label>
+          ))}
+        </div>
+      )}
+      <div className="flt-actions">
+        <button className="btn ghost" onClick={clear} disabled={!colActive(filter, col)}>
+          Bu sütunu temizle
+        </button>
+        <button className="btn primary" onClick={onClose}>
+          Tamam
+        </button>
+      </div>
+    </div>,
+    document.body,
+  );
+}

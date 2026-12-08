@@ -95,21 +95,27 @@ export interface ExpenseLine {
   distribution: Distribution;
   /** Excel'de miktar "Task Süre/ÖB" sütunlarında ise true (malzeme satırları). */
   qtyInTaskCol?: boolean;
+  /**
+   * Yalnızca doğrudan WBS altındaki (task'a bağlı olmayan) masraf satırı için: kendi başlangıç tarihi ve süresi (iş günü).
+   * Yoksa tarih aralığı bağlı olduğu WBS'ten gelir.
+   */
+  start?: ISODate;
+  durationDays?: number;
 }
 
-/** Gelir milestone'u durumu: planlı, fatura kesildi, tahsil edildi. */
-/** Kur tahmini parametreleri: başlangıç ayında ate, sonra yıllık artış (yıl bazında ayrı oran girilebilir). */
+/** Kur tahmini parametreleri: başlangıç ayında rate, sonra yıllık artış (yıl bazında ayrı oran girilebilir). */
 export interface FxForecast {
   start: YearMonth;
   rate: number;
   annualPct: number;
-  /** Belirli yıllar için farklı yıllık artış % (yoksa nnualPct). */
+  /** Belirli yıllar için farklı yıllık artış % (yoksa annualPct). */
   yearly?: Record<string, number>;
   method: 'compound' | 'linear';
   /** true ise varsayım olarak işaretlenir (kullanıcı verisi değil). */
   assumption?: boolean;
 }
 
+/** Gelir milestone'u durumu: planlı, fatura kesildi, tahsil edildi. */
 export type MilestoneStatus = 'planned' | 'invoiced' | 'collected';
 
 /** Gelir / milestone (ödeme) satırı: bir WBS ya da task'ın altında, tek tarihte tek tutar. */
@@ -163,11 +169,11 @@ export interface Project {
   laborLines: LaborLine[];
   expenseLines: ExpenseLine[];
   dependencies: Dependency[];
-  /** Gelir milestone'ları; eski dosyalarda yoktur (boş kabul edilir). */
   /** Aylık kur tablosu: fxMonthly[para birimi][yyyy-aa] = 1 birim = kaç ana para birimi. Yoksa sabit x kullanılır. */
   fxMonthly?: Record<Currency, Record<YearMonth, number>>;
   /** Aylık kur tablosunu üreten tahmin parametreleri (yalnızca bilgi/yeniden üretim için saklanır). */
   fxForecast?: Record<Currency, FxForecast>;
+  /** Gelir milestone'ları; eski dosyalarda yoktur (boş kabul edilir). */
   milestones?: Milestone[];
   /** Toplam sözleşme tutarı (ana para biriminde, isteğe bağlı); yoksa milestone toplamı kullanılır. */
   contractAmount?: number;

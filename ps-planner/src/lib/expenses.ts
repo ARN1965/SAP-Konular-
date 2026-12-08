@@ -2,6 +2,7 @@ import type { CurveKind, Distribution, ExpenseLine, Project, YearMonth } from '.
 import { CURRENCIES } from '../types';
 import { CURVE_LABEL, curveWeights, distributionMonths, expenseLinePlanned, percentsOf, type CostResult } from './calc';
 import { addExpenseLine, ensureExpenseType, moveLineTo, updateExpenseLine } from './lines';
+import { lineSpanKey } from './schedule';
 import { monthEdit, parsePasteNumber, trKey } from './psTable';
 
 /** Masraf Planlama ekranındaki dağıtım yöntemleri (satır başına). */
@@ -62,7 +63,7 @@ export function setDistributionMethod(p: Project, ids: string[], method: DistMet
       if (!idSet.has(l.id)) return l;
       const cur = cost.lines.get(l.id)?.monthly ?? {};
       const curMonths = Object.keys(cur).filter((m) => cur[m]).sort();
-      const range = distributionMonths(p, { mode: 'task' }, l.ownerId, cost.schedule);
+      const range = distributionMonths(p, { mode: 'task' }, lineSpanKey(cost.schedule, l), cost.schedule);
       const d = l.distribution;
       const own = (d.mode === 'curve' || d.mode === 'even') && d.start && d.end ? { start: d.start, end: d.end } : undefined;
       let next: Distribution;

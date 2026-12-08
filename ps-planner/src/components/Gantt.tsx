@@ -3,7 +3,7 @@ import type { DependencyType, TaskNode } from '../types';
 import { useStore } from '../store';
 import { addDays, firstOfMonth, fromDayNum, isWorkday, lastOfMonth, monthShort, normalizeStart, todayISO, toDayNum, workdaysBetween } from '../lib/dates';
 import { addDependency } from '../lib/tree';
-import { DEP_LABEL, isViolated } from '../lib/schedule';
+import { DEP_LABEL, isViolated, lineSpanKey } from '../lib/schedule';
 import { computeActuals } from '../lib/timesheet';
 import { MS_STATUS_LABEL } from '../lib/revenue';
 import { fmt } from './ui';
@@ -321,7 +321,7 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
               </div>
             );
           }
-          const sp = cost.schedule.get(r.ownerId);
+          const sp = cost.schedule.get(r.type === 'expense' ? lineSpanKey(cost.schedule, { id: r.line.id, ownerId: r.ownerId }) : r.ownerId);
           if (!sp) return null;
           const left = x(sp.start);
           const w = Math.max(ppd, (toDayNum(sp.end) - toDayNum(sp.start) + 1) * ppd);
@@ -363,7 +363,7 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
         })}
         {rows.map((r, i) => {
           if (r.type !== 'expense') return null;
-          const sp = cost.schedule.get(r.ownerId);
+          const sp = cost.schedule.get(lineSpanKey(cost.schedule, { id: r.line.id, ownerId: r.ownerId }));
           const lc = cost.lines.get(r.line.id);
           if (!sp || !lc) return null;
           return Object.entries(lc.monthly)
