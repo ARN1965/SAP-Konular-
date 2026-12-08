@@ -1,5 +1,5 @@
 import type { Project } from '../types';
-import type { CostResult } from './calc';
+import { nodeTotals, type CostResult } from './calc';
 import { workdaysBetween } from './dates';
 import { lineSpanKey } from './schedule';
 import type { PlanRow } from './planRows';
@@ -38,6 +38,10 @@ export interface PlanFilter {
   currencies?: string[];
   resources?: string[];
   laborTypes?: string[];
+  /** Kod / Tür sütunu: masraf çeşidi kodu içerir. */
+  code?: string;
+  work?: NumRange;
+  amt?: NumRange;
   warnOnly?: boolean;
 }
 export type FilterKey = keyof PlanFilter;
@@ -89,34 +93,45 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
   let warn = false;
   let pred = false;
   let progress: number | undefined;
+  let work: number | undefined;
+  let amount: number | undefined;
+  let expCode = '';
   if (r.type === 'node') {
     const n = r.node;
     span = cost.schedule.get(n.id);
     text = `${n.kind === 'wbs' ? n.code : ''} ${n.name}`;
     pred = p.dependencies.some((d) => d.to === n.id);
     progress = n.kind === 'task' ? n.progress : span?.progress;
+    if (hasRange(f.amt)) amount = nodeTotals(p, cost, n.id).planned;
   } else if (r.type === 'milestone') {
     span = { start: r.line.date, end: r.line.date };
     text = r.line.name;
     currency = r.line.currency;
+    amount = r.line.amount;
   } else {
     span = cost.schedule.get(lineSpanKey(cost.schedule, { id: r.line.id, ownerId: r.ownerId }));
     progress = cost.schedule.get(r.ownerId)?.progress;
     const lc = cost.lines.get(r.line.id);
     warn = !!lc?.outside;
     currency = lc?.currency;
+    amount = lc?.planned;
     if (r.type === 'labor') {
+      work = r.line.workHours;
       const res = p.resources.find((x) => x.id === r.line.resourceId);
       resourceId = res?.id;
       laborTypeId = res?.laborTypeId;
       const lt = p.laborTypes.find((t) => t.id === laborTypeId);
       text = `${res?.name ?? ''} ${lt?.code ?? ''}`;
     } else {
+      expCode = r.line.expenseCode ?? '';
       text = `${r.line.name} ${r.line.expenseCode} ${r.line.materialDesc ?? ''}`;
     }
   }
 
   if (isActive(f, 'name') && !norm(text).includes(norm(f.name!.trim()))) return false;
+  if (isActive(f, 'code') && !norm(expCode).includes(norm(f.code!.trim()))) return false;
+  if (!inNum(work, f.work)) return false;
+  if (!inNum(amount, f.amt)) return false;
   if (!inDate(span?.start, f.start)) return false;
   if (!inDate(span?.end, f.end)) return false;
   if (hasRange(f.dur)) {

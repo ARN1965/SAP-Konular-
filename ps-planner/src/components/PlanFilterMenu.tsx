@@ -3,17 +3,21 @@ import { createPortal } from 'react-dom';
 import { CURRENCIES, type Project } from '../types';
 import { CATEGORIES, CATEGORY_LABEL, isActive, type FilterKey, type PlanFilter, type RowCategory } from '../lib/planFilter';
 
-export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred';
+export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'cur' | 'amt';
 
 /** Hangi filtre alanları hangi sütun başlığından yönetilir. */
 export const COL_FILTER_KEYS: Record<FilterCol, FilterKey[]> = {
-  name: ['name', 'currencies', 'resources', 'laborTypes', 'warnOnly'],
+  name: ['name', 'resources', 'warnOnly'],
   type: ['types'],
   start: ['start'],
   dur: ['dur'],
   end: ['end'],
   pct: ['pct'],
   pred: ['pred'],
+  code: ['laborTypes', 'code'],
+  work: ['work'],
+  cur: ['currencies'],
+  amt: ['amt'],
 };
 
 export const colActive = (f: PlanFilter, c: FilterCol) => COL_FILTER_KEYS[c].some((k) => isActive(f, k));
@@ -98,7 +102,7 @@ export function FilterMenu({
     onChange(next);
   };
 
-  const range = (k: 'dur' | 'pct', label: string) => (
+  const range = (k: 'dur' | 'pct' | 'work' | 'amt', label: string) => (
     <div className="flt-range">
       <label>
         En az
@@ -131,6 +135,10 @@ export function FilterMenu({
     end: 'Bitiş filtresi',
     pct: '% tamamlanma filtresi',
     pred: 'Öncül filtresi',
+    code: 'Kod / Tür filtresi',
+    work: 'Work (sa) filtresi',
+    cur: 'Para birimi filtresi',
+    amt: 'Tutar filtresi',
   };
 
   return createPortal(
@@ -145,17 +153,24 @@ export function FilterMenu({
             value={filter.name ?? ''}
             onChange={(e) => set({ name: e.target.value || undefined })}
           />
-          <div className="flt-sub">Para birimi</div>
-          <Checks items={CURRENCIES.map((c) => ({ id: c as string, label: c }))} value={filter.currencies} onChange={(v) => set({ currencies: v })} />
           <div className="flt-sub">Personel</div>
           <Checks items={project.resources.map((r) => ({ id: r.id, label: r.name }))} value={filter.resources} onChange={(v) => set({ resources: v })} />
-          <div className="flt-sub">İşçilik türü</div>
-          <Checks items={project.laborTypes.map((t) => ({ id: t.id, label: t.code }))} value={filter.laborTypes} onChange={(v) => set({ laborTypes: v })} />
           <label className="flt-one">
             <input type="checkbox" checked={!!filter.warnOnly} onChange={(e) => set({ warnOnly: e.target.checked || undefined })} /> ⚠ Yalnız uyarısı olanlar
           </label>
         </>
       )}
+      {col === 'code' && (
+        <>
+          <div className="flt-sub">İşçilik türü</div>
+          <Checks items={project.laborTypes.map((t) => ({ id: t.id, label: t.code }))} value={filter.laborTypes} onChange={(v) => set({ laborTypes: v })} />
+          <div className="flt-sub">Masraf çeşidi</div>
+          <input className="flt-text" placeholder="Masraf çeşidi kodu içerir…" aria-label="Masraf çeşidi içerir" value={filter.code ?? ''} onChange={(e) => set({ code: e.target.value || undefined })} />
+        </>
+      )}
+      {col === 'cur' && <Checks items={CURRENCIES.map((c) => ({ id: c as string, label: c }))} value={filter.currencies} onChange={(v) => set({ currencies: v })} />}
+      {col === 'work' && range('work', 'Work')}
+      {col === 'amt' && range('amt', 'Tutar')}
       {col === 'type' && <Checks<RowCategory> items={CATEGORIES.map((c) => ({ id: c, label: CATEGORY_LABEL[c] }))} value={filter.types} onChange={(v) => set({ types: v })} />}
       {col === 'start' && dates('start')}
       {col === 'end' && dates('end')}

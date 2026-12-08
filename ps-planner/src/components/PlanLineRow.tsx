@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus } from '../types';
 import { CURRENCIES } from '../types';
-import { effectiveRate } from '../lib/calc';
+import { effectiveRate, nodeTotals } from '../lib/calc';
+import type { ColWidths } from './planCols';
 import { formatDateTR, workdaysBetween } from '../lib/dates';
 import { lineSpanKey } from '../lib/schedule';
 import { ensureExpenseType, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
@@ -12,12 +13,52 @@ import { Btn, DateCell, NumCell, SelectCell, TextCell, fmt } from './ui';
 
 interface Common {
   depth: number;
-  nameW: number;
-  restW: number;
   grab: ReactNode;
   onDelete: () => void;
-  /** Plan tablosundaki Tip/Başlangıç/Süre/Bitiş sütun genişlikleri; satır bu sütunları gerçek hücrelerle doldurur. */
-  cols: { type: number; start: number; dur: number; end: number };
+  /** Plan tablosunun etkin sütun genişlikleri (gizli sütun = 0); satır her sütunu kendi hücresiyle doldurur. */
+  cols: ColWidths;
+}
+
+/** Genişliği 0 olan (gizli) sütunun hücresi çizilmez. */
+function C({ w, cls, title, children }: { w: number; cls?: string; title?: string; children?: ReactNode }) {
+  if (w <= 0) return null;
+  return (
+    <div className={cls} style={{ width: w }} title={title}>
+      {children}
+    </div>
+  );
+}
+
+/** Öncül sütunu yalnızca bağımlılık içindir; alt satırlarda % ve Öncül hücreleri boş kalır. */
+function EmptyPlanCells({ cols }: { cols: ColWidths }) {
+  return (
+    <>
+      <C w={cols.pct} cls="c-pct" />
+      <C w={cols.pred} cls="c-pred" />
+    </>
+  );
+}
+
+/** WBS/task satırı: alt satırlar dahil toplam tutar (ana para biriminde); diğer satır alanları boş. */
+export function NodeAmountCells({ nodeId, cols }: { nodeId: string; cols: ColWidths }) {
+  const { project, cost } = useStore();
+  const tot = nodeTotals(project, cost, nodeId).planned;
+  return (
+    <>
+      <C w={cols.code} cls="c-code" />
+      <C w={cols.work} cls="c-num" />
+      <C w={cols.qty} cls="c-num" />
+      <C w={cols.unit} cls="c-unit" />
+      <C w={cols.price} cls="c-num" />
+      <C w={cols.cur} cls="c-cur">
+        {tot ? <span className="ro">{project.baseCurrency}</span> : null}
+      </C>
+      <C w={cols.amt} cls="c-amt" title="Alt satırlar dahil toplam plan tutarı (ana para birimi)">
+        {tot ? <span className="amt sum">{fmt(tot)}</span> : null}
+      </C>
+      <C w={cols.act} cls="c-act" />
+    </>
+  );
 }
 
 /** Satırın tarihleri bağlı olduğu task'tan (WBS ise alt task'lardan) gelir; burada yalnızca gösterilir. */
@@ -80,7 +121,7 @@ function SpanCells({ ownerId, line, kind, cols, outside }: { ownerId: string; li
 }
 
 /** Plan tablosunda task/WBS altındaki "Personel" (işçilik) satırı. */
-export function LaborCells({ line, depth, nameW, restW, grab, onDelete, cols }: Common & { line: LaborLine }) {
+export function LaborCells({ line, depth, grab, onDelete, cols }: Common & { line: LaborLine }) {
   const { project, cost, update } = useStore();
   const res = project.resources.find((r) => r.id === line.resourceId);
   const lt = project.laborTypes.find((t) => t.id === res?.laborTypeId);
@@ -89,7 +130,7 @@ export function LaborCells({ line, depth, nameW, restW, grab, onDelete, cols }: 
   const rate = line.rateOverride ?? base;
   return (
     <>
-      <div className="c-name" style={{ width: nameW, paddingLeft: 4 + depth * 16 }}>
+      <div className="c-name" style={{ width: cols.name, paddingLeft: 4 + depth * 16 }}>
         {grab}
         <span className="tgl-sp" />
         <span className="ln-ico" title="İşçilik (kaynak ataması)">
@@ -100,43 +141,45 @@ export function LaborCells({ line, depth, nameW, restW, grab, onDelete, cols }: 
           options={project.resources.map((r) => ({ value: r.id, label: r.name }))}
           onChange={(v) => update((p) => updateLaborLine(p, line.id, { resourceId: v }))}
         />
-        <span className="badge labor" title="İşçilik türü">
-          {lt?.code ?? '-'}
-        </span>
       </div>
       <SpanCells ownerId={line.ownerId} line={line} kind="labor" cols={cols} outside={lc?.outside} />
-      <div className="c-rest" style={{ width: restW }}>
-        <label className="lf" style={{ width: 78 }} title="Work (saat)">
-          <i>Work</i>
-          <NumCell value={line.workHours} min={0} onCommit={(v) => update((p) => updateLaborLine(p, line.id, { workHours: v }))} />
-        </label>
-        <label className={`lf ${line.rateOverride !== undefined ? 'ovr' : ''}`} style={{ width: 100 }} title={line.rateOverride !== undefined ? `Bu satıra özel ücret (kaynak ücreti: ${fmt(base)})` : 'Saatlik ücret (kaynaktan gelir; değiştirirseniz yalnız bu satır için geçerli olur)'}>
-          <i>Ücret</i>
-          <NumCell
-            value={rate}
-            min={0}
-            onCommit={(v) => update((p) => updateLaborLine(p, line.id, { rateOverride: v === base ? undefined : v }))}
-          />
-        </label>
-        <span className="amt" title="Planlanan tutar">
-          {fmt(lc?.planned)} {lc?.currency}
-        </span>
+      <EmptyPlanCells cols={cols} />
+      <C w={cols.code} cls="c-code" title="İşçilik türü (kaynaktan gelir)">
+        <span className="badge labor">{lt?.code ?? '-'}</span>
+      </C>
+      <C w={cols.work} cls="c-num" title="Work (saat)">
+        <NumCell value={line.workHours} min={0} onCommit={(v) => update((p) => updateLaborLine(p, line.id, { workHours: v }))} />
+      </C>
+      <C w={cols.qty} cls="c-num" />
+      <C w={cols.unit} cls="c-unit">
+        <span className="ro">sa</span>
+      </C>
+      <C w={cols.price} cls={`c-num ${line.rateOverride !== undefined ? 'ovr' : ''}`} title={line.rateOverride !== undefined ? `Bu satıra özel saatlik ücret (kaynak ücreti: ${fmt(base)})` : 'Saatlik ücret (kaynaktan gelir; değiştirirseniz yalnız bu satır için geçerli olur)'}>
+        <NumCell value={rate} min={0} onCommit={(v) => update((p) => updateLaborLine(p, line.id, { rateOverride: v === base ? undefined : v }))} />
+      </C>
+      <C w={cols.cur} cls="c-cur">
+        <span className="ro">{lc?.currency}</span>
+      </C>
+      <C w={cols.amt} cls="c-amt" title="Planlanan tutar (Work × saatlik ücret)">
+        <span className="amt">{fmt(lc?.planned)}</span>
+      </C>
+      <C w={cols.act} cls="c-act">
         <DistButton line={line} kind="labor" title={`Aylara dağıtım — ${res?.name ?? ''}`} compact />
         <Btn kind="ghost" title="Satırı sil" onClick={onDelete}>
           🗑
         </Btn>
-      </div>
+      </C>
     </>
   );
 }
 
 /** Plan tablosunda task/WBS altındaki masraf satırı. */
-export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete, cols }: Common & { line: ExpenseLine }) {
+export function ExpenseCells({ line, depth, grab, onDelete, cols }: Common & { line: ExpenseLine }) {
   const { cost, update } = useStore();
   const lc = cost.lines.get(line.id);
   return (
     <>
-      <div className="c-name" style={{ width: nameW, paddingLeft: 4 + depth * 16 }}>
+      <div className="c-name" style={{ width: cols.name, paddingLeft: 4 + depth * 16 }}>
         {grab}
         <span className="tgl-sp" />
         <span className="ln-ico" title="Masraf">
@@ -149,56 +192,55 @@ export function ExpenseCells({ line, depth, nameW, restW, grab, onDelete, cols }
           title={line.materialDesc ? `Malzeme: ${line.materialDesc}` : undefined}
           onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { name: v }))}
         />
-        <span className="code-in">
-          <TextCell
-            value={line.expenseCode}
-            list="exp-codes"
-            placeholder="Masraf çeşidi"
-            title="Masraf çeşidi kodu (listeden seçin ya da yeni kod yazın)"
-            onCommit={(v) =>
-              update((p) => {
-                const t = p.expenseTypes.find((x) => x.code === v.trim());
-                const named = updateExpenseLine(p, line.id, { expenseCode: v.trim(), ...(t && !line.name ? { name: t.name } : {}) });
-                return ensureExpenseType(named, v, line.name);
-              })
-            }
-          />
-        </span>
       </div>
       <SpanCells ownerId={line.ownerId} line={line} kind="expense" cols={cols} outside={lc?.outside} />
-      <div className="c-rest" style={{ width: restW }}>
-        <label className="lf" style={{ width: 66 }} title="Miktar">
-          <i>Mkt</i>
-          <NumCell value={line.quantity} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { quantity: v }))} />
-        </label>
-        <span style={{ width: 38 }} className="lf-unit">
-          <TextCell value={line.unit} title="Ölçü birimi" onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { unit: v }))} />
-        </span>
-        <label className="lf" style={{ width: 80 }} title="Birim fiyat">
-          <i>Fiyat</i>
-          <NumCell value={line.unitPrice} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { unitPrice: v }))} />
-        </label>
-        <span style={{ width: 54 }}>
-          <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateExpenseLine(p, line.id, { currency: v }))} />
-        </span>
-        <span className="amt" title="Planlanan tutar">
-          {fmt(lc?.planned)}
-        </span>
+      <EmptyPlanCells cols={cols} />
+      <C w={cols.code} cls="c-code" title="Masraf çeşidi kodu (listeden seçin ya da yeni kod yazın)">
+        <TextCell
+          value={line.expenseCode}
+          list="exp-codes"
+          placeholder="Masraf çeşidi"
+          onCommit={(v) =>
+            update((p) => {
+              const t = p.expenseTypes.find((x) => x.code === v.trim());
+              const named = updateExpenseLine(p, line.id, { expenseCode: v.trim(), ...(t && !line.name ? { name: t.name } : {}) });
+              return ensureExpenseType(named, v, line.name);
+            })
+          }
+        />
+      </C>
+      <C w={cols.work} cls="c-num" />
+      <C w={cols.qty} cls="c-num" title="Miktar">
+        <NumCell value={line.quantity} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { quantity: v }))} />
+      </C>
+      <C w={cols.unit} cls="c-unit" title="Ölçü birimi">
+        <TextCell value={line.unit} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { unit: v }))} />
+      </C>
+      <C w={cols.price} cls="c-num" title="Birim fiyat">
+        <NumCell value={line.unitPrice} min={0} onCommit={(v) => update((p) => updateExpenseLine(p, line.id, { unitPrice: v }))} />
+      </C>
+      <C w={cols.cur} cls="c-cur" title="Para birimi">
+        <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateExpenseLine(p, line.id, { currency: v }))} />
+      </C>
+      <C w={cols.amt} cls="c-amt" title="Planlanan tutar (Miktar × Birim fiyat)">
+        <span className="amt">{fmt(lc?.planned)}</span>
+      </C>
+      <C w={cols.act} cls="c-act">
         <DistButton line={line} kind="expense" title={`Aylara dağıtım — ${line.name}`} compact />
         <Btn kind="ghost" title="Satırı sil" onClick={onDelete}>
           🗑
         </Btn>
-      </div>
+      </C>
     </>
   );
 }
 
 /** Plan tablosunda WBS/task altındaki gelir milestone'u (◆). Kendi tarihi vardır. */
-export function MilestoneCells({ line, depth, nameW, restW, onDelete, cols }: Omit<Common, 'grab'> & { line: Milestone }) {
+export function MilestoneCells({ line, depth, onDelete, cols }: Omit<Common, 'grab'> & { line: Milestone }) {
   const { update } = useStore();
   return (
     <>
-      <div className="c-name" style={{ width: nameW, paddingLeft: 4 + depth * 16 }}>
+      <div className="c-name" style={{ width: cols.name, paddingLeft: 4 + depth * 16 }}>
         <span className="grab off" />
         <span className="tgl-sp" />
         <span className="ln-ico ms" title="Gelir milestone'u">
@@ -218,25 +260,29 @@ export function MilestoneCells({ line, depth, nameW, restW, onDelete, cols }: Om
       <div className="c-date" style={{ width: cols.end }}>
         <span className="ro">{formatDateTR(line.date)}</span>
       </div>
-      <div className="c-rest" style={{ width: restW }}>
-        <label className="lf" style={{ width: 96 }} title="Gelir tutarı">
-          <i>Tutar</i>
-          <NumCell value={line.amount} min={0} onCommit={(v) => update((p) => updateMilestone(p, line.id, { amount: v }))} />
-        </label>
-        <span style={{ width: 54 }}>
-          <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateMilestone(p, line.id, { currency: v }))} />
-        </span>
-        <span style={{ width: 100 }}>
-          <SelectCell
-            value={line.status}
-            options={MS_STATUS.map((s) => ({ value: s, label: MS_STATUS_LABEL[s] }))}
-            onChange={(v) => update((p) => updateMilestone(p, line.id, { status: v as MilestoneStatus }))}
-          />
-        </span>
+      <EmptyPlanCells cols={cols} />
+      <C w={cols.code} cls="c-code" title="Milestone durumu">
+        <SelectCell
+          value={line.status}
+          options={MS_STATUS.map((s) => ({ value: s, label: MS_STATUS_LABEL[s] }))}
+          onChange={(v) => update((p) => updateMilestone(p, line.id, { status: v as MilestoneStatus }))}
+        />
+      </C>
+      <C w={cols.work} cls="c-num" />
+      <C w={cols.qty} cls="c-num" />
+      <C w={cols.unit} cls="c-unit" />
+      <C w={cols.price} cls="c-num" />
+      <C w={cols.cur} cls="c-cur" title="Para birimi">
+        <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateMilestone(p, line.id, { currency: v }))} />
+      </C>
+      <C w={cols.amt} cls="c-amt" title="Gelir tutarı">
+        <NumCell value={line.amount} min={0} onCommit={(v) => update((p) => updateMilestone(p, line.id, { amount: v }))} />
+      </C>
+      <C w={cols.act} cls="c-act">
         <Btn kind="ghost" title="Milestone'u sil" onClick={onDelete}>
           🗑
         </Btn>
-      </div>
+      </C>
     </>
   );
 }

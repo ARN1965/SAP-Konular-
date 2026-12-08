@@ -25,17 +25,23 @@ import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { Gantt, HEAD_H, ROW_H, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
 import { PredCell } from './DepEditor';
-import { ExpenseCells, LaborCells, MilestoneCells } from './PlanLineRow';
+import { ExpenseCells, LaborCells, MilestoneCells, NodeAmountCells } from './PlanLineRow';
 import { addMilestone, canMoveMilestone, deleteMilestone, moveMilestone } from '../lib/revenue';
 import { clamp, trackDrag, usePref } from './resize';
 import { FilterMenu, colActive, type FilterCol } from './PlanFilterMenu';
 import { EMPTY_FILTER, activeCount, filterRows, type PlanFilter } from '../lib/planFilter';
+import { COL_HINT, COL_LABEL, DEFAULT_COLS, EXTRA_KEYS, MIN_COL, effectiveCols, migrateLegacyCols, tableWidth, type ColKey, type ColVisibility } from './planCols';
 
 type DropPos = 'before' | 'after' | 'inside';
 
-type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred';
-const DEFAULT_COLS: Record<ColKey, number> = { name: 280, type: 74, start: 108, dur: 58, end: 108, pct: 48, pred: 290 };
-const MIN_COL: Record<ColKey, number> = { name: 120, type: 56, start: 90, dur: 44, end: 90, pct: 40, pred: 60 };
+const LEGACY_KEY = 'ps-planner:v1:ui:plan-cols2';
+const EXTRA_CLS: Record<ColKey, string> = { name: 'c-name', type: 'c-type', start: 'c-date', dur: 'c-dur', end: 'c-date', pct: 'c-pct', pred: 'c-pred', code: 'c-code', work: 'c-num', qty: 'c-num', unit: 'c-unit', price: 'c-num', cur: 'c-cur', amt: 'c-amt', act: 'c-act' };
+const FILTERABLE: ColKey[] = ['code', 'work', 'cur', 'amt'];
+/** Yeni sütunların ilk görünürlüğü: dar pencerede Gantt'a yer kalsın diye kapalı gelir. */
+const defaultVisibility = (): ColVisibility => {
+  const wide = typeof window !== 'undefined' && window.innerWidth >= 1500;
+  return Object.fromEntries(EXTRA_KEYS.map((k) => [k, wide])) as ColVisibility;
+};
 
 export function PlanView() {
   const s = useStore();
@@ -43,19 +49,20 @@ export function PlanView() {
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
   const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
-  const [storedCols, setCols] =   usePref<Record<ColKey, number>>('plan-cols2', DEFAULT_COLS);
+  const [storedCols, setCols] = usePref<Record<ColKey, number>>('plan-cols3', migrateLegacyCols(localStorage.getItem(LEGACY_KEY)));
+  const [vis, setVis] = usePref<ColVisibility>('plan-col-vis', defaultVisibility());
+  const [colMenu, setColMenu] = useState(false);
   const cols = { ...DEFAULT_COLS, ...storedCols };
+  const eff = effectiveCols(cols, vis);
     const [filter, setFilter] = useState<PlanFilter>(EMPTY_FILTER);
     const [fmenu, setFmenu] = useState<{ col: FilterCol; rect: DOMRect } | null>(null);
     const nFilters = activeCount(filter);
     const filtering = nFilters > 0;
-    const lineCols = { type: cols.type, start: cols.start, dur: cols.dur, end: cols.end };
-    const lineRestW = cols.pct + cols.pred;
   const [detailH, setDetailH] = usePref<number | null>('plan-detail-h', null);
   const planRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const rowNo = useMemo(() => nodeNumbers(project), [project]);
-  const leftW = cols.name + cols.type + cols.start + cols.dur + cols.end + cols.pct + cols.pred;
+  const leftW = tableWidth(eff);
 
   const resizeCol = (k: ColKey, e: React.PointerEvent) => {
     const start = cols[k];
@@ -66,7 +73,7 @@ export function PlanView() {
     const max = Math.max(90, (planRef.current?.clientHeight ?? 600) - 150);
     trackDrag(e, (_, dy) => setDetailH(clamp(Math.round(start - dy), 90, max)));
   };
-  const colStyle = (k: ColKey) => ({ width: cols[k] });
+  const colStyle = (k: ColKey) => ({ width: eff[k] });
   const rz = (k: ColKey) => (
     <span
       className="col-rz"
@@ -231,9 +238,7 @@ export function PlanView() {
           <MilestoneCells
             line={r.line}
             depth={r.depth}
-            nameW={cols.name}
-            restW={lineRestW}
-            cols={lineCols}
+            cols={eff}
             onDelete={() => {
               update((p) => deleteMilestone(p, r.line.id));
               select(r.ownerId);
@@ -263,9 +268,7 @@ export function PlanView() {
     );
     const common = {
       depth: r.depth,
-      nameW: cols.name,
-      restW: lineRestW,
-      cols: lineCols,
+      cols: eff,
       grab,
       onDelete: () => {
         update((p) => deleteLine(p, r.type, r.line.id));
@@ -346,6 +349,28 @@ export function PlanView() {
           ⇥
         </Btn>
         <Btn onClick={toggleAll}>{allCollapsed ? 'Tümünü aç' : 'Tümünü kapat'}</Btn>
+        <span className="col-menu-wrap">
+          <Btn active={colMenu} onClick={() => setColMenu(!colMenu)} title="Satır alanı sütunlarını (Kod, Work, Miktar, Fiyat, PB, Tutar…) gösterir/gizler">
+            Sütunlar ▾
+          </Btn>
+          {colMenu && (
+            <>
+              <div className="col-menu-bg" onClick={() => setColMenu(false)} />
+              <div className="col-menu" role="dialog" aria-label="Sütunlar">
+                <div className="col-menu-h">Satır alanı sütunları</div>
+                {EXTRA_KEYS.map((k) => (
+                  <label key={k} className="chk" title={COL_HINT[k]}>
+                    <input type="checkbox" checked={vis[k] !== false} onChange={(e) => setVis({ ...vis, [k]: e.target.checked })} /> {COL_LABEL[k]}
+                  </label>
+                ))}
+                <div className="col-menu-f">
+                  <Btn onClick={() => setVis(Object.fromEntries(EXTRA_KEYS.map((k) => [k, true])) as ColVisibility)}>Tümünü göster</Btn>
+                  <Btn onClick={() => setVis(Object.fromEntries(EXTRA_KEYS.map((k) => [k, false])) as ColVisibility)}>Tümünü gizle</Btn>
+                </div>
+              </div>
+            </>
+          )}
+        </span>
         <Btn active={showLines} onClick={() => setShowLines(!showLines)} title="Task'ların altındaki personel ve masraf satırlarını gösterir/gizler">
           Alt satırlar
         </Btn>
@@ -427,6 +452,13 @@ export function PlanView() {
                 {fb('pred', 'Öncül')}
                 {rz('pred')}
               </div>
+              {EXTRA_KEYS.filter((k) => eff[k] > 0).map((k) => (
+                <div key={k} className={`${EXTRA_CLS[k]} ${FILTERABLE.includes(k) ? hc(k as FilterCol) : ''}`} style={colStyle(k)} title={COL_HINT[k]}>
+                  {COL_LABEL[k]}
+                  {FILTERABLE.includes(k) && fb(k as FilterCol, COL_LABEL[k])}
+                  {rz(k)}
+                </div>
+              ))}
             </div>
             {rows.map((r) => {
               if (r.type !== 'node') return renderLine(r);
@@ -544,6 +576,7 @@ export function PlanView() {
                   <div className="c-pred" style={colStyle('pred')}>
                     {n.kind === 'task' ? <PredCell taskId={n.id} /> : <span className="ro" title="WBS tarihleri alt task'lardan otomatik hesaplanır">↑ otomatik</span>}
                   </div>
+                  <NodeAmountCells nodeId={n.id} cols={eff} />
                 </div>
               );
             })}
