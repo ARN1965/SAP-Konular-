@@ -6,24 +6,9 @@ import { addExpenseLine, canMoveLine, deleteLine, ensureExpenseType, extendMonth
 import { EXP_COL, METHODS, METHOD_LABEL, expenseAmount, methodOf, pasteExpenseGrid, setDistributionMethod, setExpenseAmount, type DistMethod } from '../lib/expenses';
 import { flatten, uid } from '../lib/tree';
 import { lineSpanKey } from '../lib/schedule';
-import { DistButton, nodePath } from './shared';
+import { DistButton, Spark, nodePath } from './shared';
 import { useGridNav } from './gridNav';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
-
-/** Satırın aylık dağılımının küçük çubuk önizlemesi. */
-function Spark({ values }: { values: number[] }) {
-  const max = Math.max(...values, 0);
-  if (max <= 0) return <span className="muted">—</span>;
-  const w = 3;
-  return (
-    <svg className="spark" width={values.length * (w + 1)} height={20} role="img" aria-label="Aylık dağılım eğrisi">
-      {values.map((v, i) => {
-        const h = Math.max(v > 0 ? 1 : 0, Math.round((v / max) * 18));
-        return <rect key={i} x={i * (w + 1)} y={20 - h} width={w} height={h} />;
-      })}
-    </svg>
-  );
-}
 
 /** Masraf Planlama: Excel benzeri düzenlenebilir masraf tablosu (PS tablosuyla aynı gezinme/yapıştırma altyapısı). */
 export function ExpensesView() {

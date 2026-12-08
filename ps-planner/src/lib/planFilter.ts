@@ -3,6 +3,7 @@ import { nodeTotals, type CostResult } from './calc';
 import { workdaysBetween } from './dates';
 import { lineSpanKey } from './schedule';
 import type { PlanRow } from './planRows';
+import { methodOf, type DistMethod } from './expenses';
 
 /** "Tip" sütunu filtresi için satır kategorileri. */
 export type RowCategory = 'wbs' | 'labor-task' | 'expense-task' | 'labor-line' | 'expense-line' | 'milestone';
@@ -42,6 +43,8 @@ export interface PlanFilter {
   code?: string;
   work?: NumRange;
   amt?: NumRange;
+  /** Dağıtım sütunu: dağıtım yöntemi. */
+  dist?: DistMethod[];
   warnOnly?: boolean;
 }
 export type FilterKey = keyof PlanFilter;
@@ -96,6 +99,7 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
   let work: number | undefined;
   let amount: number | undefined;
   let expCode = '';
+  let method: DistMethod | undefined;
   if (r.type === 'node') {
     const n = r.node;
     span = cost.schedule.get(n.id);
@@ -115,6 +119,7 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
     warn = !!lc?.outside;
     currency = lc?.currency;
     amount = lc?.planned;
+    method = methodOf(r.line.distribution);
     if (r.type === 'labor') {
       work = r.line.workHours;
       const res = p.resources.find((x) => x.id === r.line.resourceId);
@@ -130,6 +135,7 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
 
   if (isActive(f, 'name') && !norm(text).includes(norm(f.name!.trim()))) return false;
   if (isActive(f, 'code') && !norm(expCode).includes(norm(f.code!.trim()))) return false;
+  if (isActive(f, 'dist') && !(method && f.dist!.includes(method))) return false;
   if (!inNum(work, f.work)) return false;
   if (!inNum(amount, f.amt)) return false;
   if (!inDate(span?.start, f.start)) return false;

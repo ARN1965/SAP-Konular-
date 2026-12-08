@@ -100,7 +100,7 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 
 ## Plan tablosu sütunları (Öncül yalnız öncül)
 
-**Öncül** sütunu yalnızca bağımlılıkları (öncül task, tür, gecikme) gösterir/düzenler. Personel ve masraf satırlarına ait alanlar kendi sütunlarında, Öncül'ün sağındadır:
+**Öncül** sütunu yalnızca bağımlılıkları (öncül task, tür, gecikme) gösterir/düzenler. Personel ve masraf satırlarına ait alanlar kendi sütunlarında, Öncül'ün sağındadır (sıra: WBS/Task, Tip, Başlangıç, Süre, Bitiş, %, Öncül, Kod/Tür, Work, Miktar, ÖB, Birim fiyat, PB, Tutar, Dağıtım, İşlem):
 
 | Sütun | Personel satırı | Masraf satırı | Milestone | WBS / task |
 |---|---|---|---|---|
@@ -110,10 +110,13 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 | Birim fiyat | saatlik ücret | birim fiyat | — | — |
 | PB | para birimi | para birimi (seçilir) | para birimi | ana para birimi |
 | Tutar | planlanan tutar | planlanan tutar | tutar | alt satırlar dahil toplam (soluk) |
-| İşlem | aylık dağılım takvimi + sil | aylık dağılım + sil | sil | — |
+| Dağıtım | yöntem listesi + mini grafik + takvim düğmesi | yöntem listesi + mini grafik + takvim düğmesi | — | — |
+| İşlem | sil | sil | sil | — |
 
 - Satır içi düzenleme, dağılım düğmesi ve silme aynen çalışır; Süre/Bitiş/% hizası korunur (task altı satırlar tarihi task'tan alır).
-- **Sütunlar ▾** menüsünden her yeni sütun göster/gizlenir (**Tümünü göster/gizle**); başlıklardan sürükleyerek genişlik ayarlanır. Pencere 1500 px'ten darsa yeni sütunlar Gantt'a yer kalsın diye **kapalı** gelir (menüden açın; tablo yatay kaydırılır).
+- **Sütunlar ▾** menüsünden her yeni sütun göster/gizlenir (**Tümünü göster/gizle**); başlıklardan sürükleyerek genişlik ayarlanır. Tüm sütunlar **her pencere genişliğinde varsayılan olarak açıktır** (otomatik gizleme yok).
+- **Gantt her zaman görünür:** tablo bölümü sınırlı genişlikte (varsayılan ≈ %58) kalır ve **kendi içinde yatay kaydırılır** (başlıktaki kaydırma çubuğu / Shift+tekerlek); WBS/Task sütunu kaydırırken sabit kalır. Gantt en az ~300 px görünür kalır. Tablo ile Gantt arasındaki ayırıcıyı sürükleyerek oranı değiştirebilir (çift tık: varsayılan), daha çok sütun görmek için **Sütunlar ▾** menüsünden sütun gizleyebilirsiniz. Ayırıcı tercihi `plan-pane-w` altında saklanır; eski "kapalı sütun" tercihi (plan-col-vis) yok sayılır, yani sütunlar yeniden açık gelir.
+- **Dağıtım** sütunu (masraf ve personel satırları): açılır listeden Eşit (task/WBS), Eşit (seçili aralık), Ön yüklü, Arka yüklü, Çan, S-eğrisi, Özel %, Elle seçilir; seçince aylık dağılım yeniden hesaplanır (Elle/Özel için editör açılır). Yanındaki mini grafik aylık dağılımı gösterir, 📅 düğmesi dağıtım takvimini açar. Başlıktaki ▼ ile yönteme göre filtrelenir.
 - Eski sütun genişlik tercihi (plan-cols2) otomatik taşınır; Öncül sütunu varsayılan genişliğe döner.
 
 ## Sütun başlıklarından filtreleme (Excel otomatik filtresi gibi)
@@ -174,7 +177,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # 116 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri, Plan sütun modeli/filtreleri)
+npm test           # 119 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri, Plan sütun modeli/filtreleri)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 

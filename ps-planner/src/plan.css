@@ -49,16 +49,44 @@
   flex: none;
   border-right: 2px solid var(--line);
 }
-.p-head {
+.p-headwrap {
   position: sticky;
   top: 0;
   z-index: 6;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: #eef2f7;
+  border-bottom: 1px solid var(--line);
+}
+.p-headwrap::-webkit-scrollbar {
+  height: 8px;
+}
+.p-headwrap::-webkit-scrollbar-thumb {
+  background: #9fb0c6;
+  border-radius: 4px;
+}
+.p-body {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.p-body::-webkit-scrollbar {
+  display: none;
+}
+.p-head {
   display: flex;
   align-items: flex-end;
   background: #eef2f7;
-  border-bottom: 1px solid var(--line);
   font-weight: 600;
   padding-bottom: 6px;
+  box-sizing: border-box;
+}
+.p-head > div.c-name,
+.p-row > .c-name {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: inherit;
 }
 .p-head > div,
 .p-row > div {
@@ -192,6 +220,26 @@
   align-items: center;
   gap: 2px;
   overflow: hidden;
+}
+.c-dist {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow: hidden;
+}
+.c-dist .cell {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11.5px;
+}
+.c-dist .dist-spark {
+  flex: none;
+  display: inline-flex;
+  max-width: 70px;
+  overflow: hidden;
+}
+.c-dist .link {
+  flex: none;
 }
 .c-cur .ro,
 .c-unit .ro {

@@ -5,6 +5,7 @@ import { computeCosts, nodeTotals } from '../src/lib/calc';
 import { planRows } from '../src/lib/planRows';
 import { filterRows, activeCount, type PlanFilter } from '../src/lib/planFilter';
 import { colActive } from '../src/components/PlanFilterMenu';
+import { methodOf, setDistributionMethod } from '../src/lib/expenses';
 import { ALL_KEYS, DEFAULT_COLS, EXTRA_KEYS, MIN_COL, effectiveCols, migrateLegacyCols, tableWidth } from '../src/components/planCols';
 
 const p = importFromXlsx(readFileSync(new URL('../src/sample/PS-Tasarim.xlsx', import.meta.url))).project;
@@ -76,5 +77,38 @@ describe('Yeni sütun filtreleri (PB, Kod/Tür, Work, Tutar)', () => {
     const both: PlanFilter = { code, laborTypes: [lt] };
     expect(activeCount(both)).toBe(2);
     expect(lineRows(both)).toHaveLength(0);
+  });
+});
+
+describe('Dağıtım sütunu', () => {
+  it('sütun sırası: ... Tutar | Dağıtım | İşlem; hepsi varsayılan görünür', () => {
+    expect(ALL_KEYS.slice(-3)).toEqual(['amt', 'dist', 'act']);
+    const eff = effectiveCols(DEFAULT_COLS, {});
+    expect(ALL_KEYS.every((k) => eff[k] > 0)).toBe(true);
+  });
+
+  it('yöntem değişince işçilik ve masraf satırları yeniden dağıtılır, toplam tutar korunur', () => {
+    const lab = p.laborLines.find((l) => cost.lines.get(l.id)!.planned > 0)!;
+    const exp = p.expenseLines.find((l) => cost.lines.get(l.id)!.planned > 0)!;
+    for (const method of ['front', 'back', 'bell', 's', 'even'] as const) {
+      const p2 = setDistributionMethod(p, [lab.id, exp.id], method, cost);
+      expect(methodOf(p2.laborLines.find((l) => l.id === lab.id)!.distribution)).toBe(method);
+      expect(methodOf(p2.expenseLines.find((l) => l.id === exp.id)!.distribution)).toBe(method);
+      const c2 = computeCosts(p2);
+      for (const id of [lab.id, exp.id]) {
+        const lc = c2.lines.get(id)!;
+        expect(lc.distributed).toBeCloseTo(lc.planned, 2);
+      }
+    }
+  });
+
+  it('Dağıtım filtresi yönteme göre süzer', () => {
+    const lab = p.laborLines.find((l) => cost.lines.get(l.id)!.planned > 0)!;
+    const p2 = setDistributionMethod(p, [lab.id], 's', cost);
+    const c2 = computeCosts(p2);
+    const f: PlanFilter = { dist: ['s'] };
+    expect(colActive(f, 'dist')).toBe(true);
+    const r = filterRows(p2, c2, planRows(p2, true, true), f).filter((x) => x.type !== 'node');
+    expect(r.map((x) => (x as { line: { id: string } }).line.id)).toEqual([lab.id]);
   });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import {
   addTask,
@@ -35,14 +35,10 @@ import { COL_HINT, COL_LABEL, DEFAULT_COLS, EXTRA_KEYS, MIN_COL, effectiveCols, 
 type DropPos = 'before' | 'after' | 'inside';
 
 const LEGACY_KEY = 'ps-planner:v1:ui:plan-cols2';
-const EXTRA_CLS: Record<ColKey, string> = { name: 'c-name', type: 'c-type', start: 'c-date', dur: 'c-dur', end: 'c-date', pct: 'c-pct', pred: 'c-pred', code: 'c-code', work: 'c-num', qty: 'c-num', unit: 'c-unit', price: 'c-num', cur: 'c-cur', amt: 'c-amt', act: 'c-act' };
-const FILTERABLE: ColKey[] = ['code', 'work', 'cur', 'amt'];
-/** Yeni sütunların ilk görünürlüğü: dar pencerede Gantt'a yer kalsın diye kapalı gelir. */
-const defaultVisibility = (): ColVisibility => {
-  const wide = typeof window !== 'undefined' && window.innerWidth >= 1500;
-  return Object.fromEntries(EXTRA_KEYS.map((k) => [k, wide])) as ColVisibility;
-};
-
+const EXTRA_CLS: Record<ColKey, string> = { name: 'c-name', type: 'c-type', start: 'c-date', dur: 'c-dur', end: 'c-date', pct: 'c-pct', pred: 'c-pred', code: 'c-code', work: 'c-num', qty: 'c-num', unit: 'c-unit', price: 'c-num', cur: 'c-cur', amt: 'c-amt', dist: 'c-dist', act: 'c-act' };
+const MIN_PANE = 240;
+const MIN_GANTT = 300;
+const FILTERABLE: ColKey[] = ['code', 'work', 'cur', 'amt', 'dist'];
 export function PlanView() {
   const s = useStore();
   const { project, cost, selectedId, selectedLineId, select, selectLine, update, notify } = s;
@@ -50,7 +46,7 @@ export function PlanView() {
   const [showDetail, setShowDetail] = useState(true);
   const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
   const [storedCols, setCols] = usePref<Record<ColKey, number>>('plan-cols3', migrateLegacyCols(localStorage.getItem(LEGACY_KEY)));
-  const [vis, setVis] = usePref<ColVisibility>('plan-col-vis', defaultVisibility());
+  const [vis, setVis] = usePref<ColVisibility>('plan-col-vis2', {});
   const [colMenu, setColMenu] = useState(false);
   const cols = { ...DEFAULT_COLS, ...storedCols };
   const eff = effectiveCols(cols, vis);
@@ -63,6 +59,31 @@ export function PlanView() {
   const detailRef = useRef<HTMLDivElement>(null);
   const rowNo = useMemo(() => nodeNumbers(project), [project]);
   const leftW = tableWidth(eff);
+  // Tablo görünüm alanının çoğunu kaplıyorsa sol bölüm sabitlenmez; yatay kaydırınca Gantt'a ulaşılır.
+  const splitRef = useRef<HTMLDivElement>(null);
+  const [splitW, setSplitW] = useState(0);
+  useEffect(() => {
+    const el = splitRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setSplitW(el.clientWidth));
+    ro.observe(el);
+    setSplitW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+  // Tablo bölümü sınırlı genişlikte kalır ve kendi içinde yatay kaydırılır; Gantt en az MIN_GANTT px görünür kalır.
+  const [storedPane, setPaneW] = usePref<number | null>('plan-pane-w', null);
+  const maxPane = Math.max(MIN_PANE, splitW - MIN_GANTT);
+  const autoPane = Math.round(splitW * 0.58);
+  const paneW = splitW === 0 ? leftW + 2 : clamp(Math.min(storedPane ?? autoPane, leftW + 2), MIN_PANE, maxPane);
+  const headRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const syncScroll = (from: HTMLDivElement | null, to: HTMLDivElement | null) => {
+    if (from && to && to.scrollLeft !== from.scrollLeft) to.scrollLeft = from.scrollLeft;
+  };
+  const resizePane = (e: React.PointerEvent) => {
+    const start = paneW;
+    trackDrag(e, (dx) => setPaneW(clamp(Math.round(start + dx), MIN_PANE, maxPane)));
+  };
 
   const resizeCol = (k: ColKey, e: React.PointerEvent) => {
     const start = cols[k];
@@ -407,16 +428,17 @@ export function PlanView() {
         </Btn>
       </div>
       {fmenu && <FilterMenu col={fmenu.col} anchor={fmenu.rect} project={project} filter={filter} onChange={setFilter} onClose={() => setFmenu(null)} />}
-      <div className="split">
+      <div className="split" ref={splitRef}>
         <div className="plan-inner">
-          <div className="plan-left" style={{ width: leftW + 2 }}>
+          <div className="plan-left" style={{ width: paneW }}>
             <div
               className="h-split"
-              title="Tablo genişliğini sürükleyerek değiştirin (çift tıklayın: varsayılan sütun genişlikleri)"
-              onPointerDown={(e) => resizeCol('name', e)}
-              onDoubleClick={() => setCols(DEFAULT_COLS)}
+              title="Tablo / Gantt oranını sürükleyerek değiştirin (çift tıklayın: varsayılan)"
+              onPointerDown={resizePane}
+              onDoubleClick={() => setPaneW(null)}
             />
-            <div className="p-head" style={{ height: HEAD_H }}>
+            <div className="p-headwrap" ref={headRef} style={{ height: HEAD_H }} onScroll={() => syncScroll(headRef.current, bodyRef.current)}>
+            <div className="p-head" style={{ height: HEAD_H - 8, width: leftW }}>
               <div className={`c-name ${hc('name')}`} style={colStyle('name')}>
                 WBS / Task
                 {fb('name', 'WBS / Task')}
@@ -460,6 +482,9 @@ export function PlanView() {
                 </div>
               ))}
             </div>
+            </div>
+            <div className="p-body" ref={bodyRef} onScroll={() => syncScroll(bodyRef.current, headRef.current)}>
+            <div style={{ width: leftW }}>
             {rows.map((r) => {
               if (r.type !== 'node') return renderLine(r);
               const n = r.node;
@@ -580,6 +605,8 @@ export function PlanView() {
                 </div>
               );
             })}
+            </div>
+            </div>
           </div>
           <Gantt rows={rows} zoom={zoom} range={range} />
         </div>

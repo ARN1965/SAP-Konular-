@@ -7,7 +7,7 @@ import { formatDateTR, workdaysBetween } from '../lib/dates';
 import { lineSpanKey } from '../lib/schedule';
 import { ensureExpenseType, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
 import { useStore } from '../store';
-import { DistButton } from './shared';
+import { DistCell } from './shared';
 import { MS_STATUS, MS_STATUS_LABEL, updateMilestone } from '../lib/revenue';
 import { Btn, DateCell, NumCell, SelectCell, TextCell, fmt } from './ui';
 
@@ -56,6 +56,7 @@ export function NodeAmountCells({ nodeId, cols }: { nodeId: string; cols: ColWid
       <C w={cols.amt} cls="c-amt" title="Alt satırlar dahil toplam plan tutarı (ana para birimi)">
         {tot ? <span className="amt sum">{fmt(tot)}</span> : null}
       </C>
+      <C w={cols.dist} cls="c-dist" />
       <C w={cols.act} cls="c-act" />
     </>
   );
@@ -163,8 +164,10 @@ export function LaborCells({ line, depth, grab, onDelete, cols }: Common & { lin
       <C w={cols.amt} cls="c-amt" title="Planlanan tutar (Work × saatlik ücret)">
         <span className="amt">{fmt(lc?.planned)}</span>
       </C>
+      <C w={cols.dist} cls="c-dist">
+        <DistCell line={line} kind="labor" title={`Aylara dağıtım — ${res?.name ?? ''}`} />
+      </C>
       <C w={cols.act} cls="c-act">
-        <DistButton line={line} kind="labor" title={`Aylara dağıtım — ${res?.name ?? ''}`} compact />
         <Btn kind="ghost" title="Satırı sil" onClick={onDelete}>
           🗑
         </Btn>
@@ -225,8 +228,10 @@ export function ExpenseCells({ line, depth, grab, onDelete, cols }: Common & { l
       <C w={cols.amt} cls="c-amt" title="Planlanan tutar (Miktar × Birim fiyat)">
         <span className="amt">{fmt(lc?.planned)}</span>
       </C>
+      <C w={cols.dist} cls="c-dist">
+        <DistCell line={line} kind="expense" title={`Aylara dağıtım — ${line.name}`} />
+      </C>
       <C w={cols.act} cls="c-act">
-        <DistButton line={line} kind="expense" title={`Aylara dağıtım — ${line.name}`} compact />
         <Btn kind="ghost" title="Satırı sil" onClick={onDelete}>
           🗑
         </Btn>
@@ -278,6 +283,7 @@ export function MilestoneCells({ line, depth, onDelete, cols }: Omit<Common, 'gr
       <C w={cols.amt} cls="c-amt" title="Gelir tutarı">
         <NumCell value={line.amount} min={0} onCommit={(v) => update((p) => updateMilestone(p, line.id, { amount: v }))} />
       </C>
+      <C w={cols.dist} cls="c-dist" />
       <C w={cols.act} cls="c-act">
         <Btn kind="ghost" title="Milestone'u sil" onClick={onDelete}>
           🗑

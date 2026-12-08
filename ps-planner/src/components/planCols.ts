@@ -1,8 +1,8 @@
 /** Plan tablosu sütunları: ilk yedisi plan alanları, sonrakiler (EXTRA_KEYS) personel/masraf/milestone satırlarının alanlarıdır. */
-export type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'qty' | 'unit' | 'price' | 'cur' | 'amt' | 'act';
+export type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'qty' | 'unit' | 'price' | 'cur' | 'amt' | 'dist' | 'act';
 
 export const PLAN_KEYS: ColKey[] = ['name', 'type', 'start', 'dur', 'end', 'pct', 'pred'];
-export const EXTRA_KEYS: ColKey[] = ['code', 'work', 'qty', 'unit', 'price', 'cur', 'amt', 'act'];
+export const EXTRA_KEYS: ColKey[] = ['code', 'work', 'qty', 'unit', 'price', 'cur', 'amt', 'dist', 'act'];
 export const ALL_KEYS: ColKey[] = [...PLAN_KEYS, ...EXTRA_KEYS];
 
 export const DEFAULT_COLS: Record<ColKey, number> = {
@@ -20,7 +20,8 @@ export const DEFAULT_COLS: Record<ColKey, number> = {
   price: 92,
   cur: 62,
   amt: 112,
-  act: 74,
+  dist: 210,
+  act: 44,
 };
 export const MIN_COL: Record<ColKey, number> = {
   name: 120,
@@ -37,7 +38,8 @@ export const MIN_COL: Record<ColKey, number> = {
   price: 60,
   cur: 48,
   amt: 70,
-  act: 56,
+  dist: 120,
+  act: 36,
 };
 
 /** Sütun menüsünde ve başlıkta görünen ad. */
@@ -56,6 +58,7 @@ export const COL_LABEL: Record<ColKey, string> = {
   price: 'Birim fiyat',
   cur: 'PB',
   amt: 'Tutar',
+  dist: 'Dağıtım',
   act: 'İşlem',
 };
 
@@ -67,7 +70,8 @@ export const COL_HINT: Partial<Record<ColKey, string>> = {
   price: 'Personel satırı: saatlik ücret · masraf satırı: birim fiyat',
   cur: 'Para birimi (WBS/task satırlarında ana para birimi)',
   amt: 'Satır tutarı (personel/masraf: kendi para biriminde, milestone: gelir tutarı) · WBS/task: alt satırlar dahil toplam (ana para birimi)',
-  act: 'Aylara dağıtım ve silme',
+  dist: 'Aylara dağıtım yöntemi (eşit, ön/arka yüklü, çan, S-eğrisi, özel %, elle), aylık önizleme ve dağıtım takvimi',
+  act: 'Satırı sil',
 };
 
 export type ColWidths = Record<ColKey, number>;

@@ -52,14 +52,12 @@ export function setExpenseAmount(p: Project, id: string, amount: number): Projec
 }
 
 /**
- * Seçili satırlara dağıtım yöntemi uygular. 'Özel yüzdeler' ve 'Elle' için mevcut aylık dağılımdan başlar,
+ * Seçili masraf/işçilik satırlarına dağıtım yöntemi uygular. 'Özel yüzdeler' ve 'Elle' için mevcut aylık dağılımdan başlar,
  * böylece görünen değerler korunur.
  */
 export function setDistributionMethod(p: Project, ids: string[], method: DistMethod, cost: CostResult): Project {
   const idSet = new Set(ids);
-  return {
-    ...p,
-    expenseLines: p.expenseLines.map((l) => {
+  const apply = <T extends { id: string; ownerId: string; distribution: Distribution }>(l: T): T => {
       if (!idSet.has(l.id)) return l;
       const cur = cost.lines.get(l.id)?.monthly ?? {};
       const curMonths = Object.keys(cur).filter((m) => cur[m]).sort();
@@ -85,8 +83,8 @@ export function setDistributionMethod(p: Project, ids: string[], method: DistMet
         };
       } else next = { mode: 'curve', curve: method, ...(own ? own : {}) };
       return { ...l, distribution: next };
-    }),
   };
+  return { ...p, expenseLines: p.expenseLines.map(apply), laborLines: p.laborLines.map(apply) };
 }
 
 /** Yapıştırılan WBS / task metnini düğüme eşler: "1950.1", "1950.1 Ad", "Ad", "1950.1 › Task adı", "Task adı". */

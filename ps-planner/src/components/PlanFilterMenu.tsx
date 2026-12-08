@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CURRENCIES, type Project } from '../types';
+import { METHODS, METHOD_LABEL, type DistMethod } from '../lib/expenses';
 import { CATEGORIES, CATEGORY_LABEL, isActive, type FilterKey, type PlanFilter, type RowCategory } from '../lib/planFilter';
 
-export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'cur' | 'amt';
+export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'cur' | 'amt' | 'dist';
 
 /** Hangi filtre alanları hangi sütun başlığından yönetilir. */
 export const COL_FILTER_KEYS: Record<FilterCol, FilterKey[]> = {
@@ -18,6 +19,7 @@ export const COL_FILTER_KEYS: Record<FilterCol, FilterKey[]> = {
   work: ['work'],
   cur: ['currencies'],
   amt: ['amt'],
+  dist: ['dist'],
 };
 
 export const colActive = (f: PlanFilter, c: FilterCol) => COL_FILTER_KEYS[c].some((k) => isActive(f, k));
@@ -139,6 +141,7 @@ export function FilterMenu({
     work: 'Work (sa) filtresi',
     cur: 'Para birimi filtresi',
     amt: 'Tutar filtresi',
+    dist: 'Dağıtım yöntemi filtresi',
   };
 
   return createPortal(
@@ -169,6 +172,7 @@ export function FilterMenu({
         </>
       )}
       {col === 'cur' && <Checks items={CURRENCIES.map((c) => ({ id: c as string, label: c }))} value={filter.currencies} onChange={(v) => set({ currencies: v })} />}
+      {col === 'dist' && <Checks<DistMethod> items={METHODS.map((m) => ({ id: m, label: METHOD_LABEL[m] }))} value={filter.dist} onChange={(v) => set({ dist: v })} />}
       {col === 'work' && range('work', 'Work')}
       {col === 'amt' && range('amt', 'Tutar')}
       {col === 'type' && <Checks<RowCategory> items={CATEGORIES.map((c) => ({ id: c, label: CATEGORY_LABEL[c] }))} value={filter.types} onChange={(v) => set({ types: v })} />}

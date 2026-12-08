@@ -5,6 +5,7 @@ import { monthLabel } from '../lib/dates';
 import { getNode } from '../lib/tree';
 import { CURVE_LABEL, effectiveRate } from '../lib/calc';
 import { lineSpanKey } from '../lib/schedule';
+import { METHODS, METHOD_LABEL, methodOf, setDistributionMethod, type DistMethod } from '../lib/expenses';
 import { useStore } from '../store';
 import { DistributionEditor } from './DistributionEditor';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
@@ -57,6 +58,48 @@ export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor'
           onClose={() => setOpen(false)}
         />
       )}
+    </>
+  );
+}
+
+/** Satırın aylık dağılımının küçük çubuk önizlemesi. */
+export function Spark({ values }: { values: number[] }) {
+  const max = Math.max(...values, 0);
+  if (max <= 0) return <span className="muted">—</span>;
+  const w = 3;
+  return (
+    <svg className="spark" width={values.length * (w + 1)} height={20} role="img" aria-label="Aylık dağılım eğrisi">
+      {values.map((v, i) => {
+        const h = Math.max(v > 0 ? 1 : 0, Math.round((v / max) * 18));
+        return <rect key={i} x={i * (w + 1)} y={20 - h} width={w} height={h} />;
+      })}
+    </svg>
+  );
+}
+
+/** Plan tablosu "Dağıtım" hücresi: yöntem seçimi + aylık önizleme + dağıtım takvimi (Elle/Özel için düzenleyici açılır). */
+export function DistCell({ line, kind, title }: { line: LaborLine | ExpenseLine; kind: 'labor' | 'expense'; title: string }) {
+  const { cost, update } = useStore();
+  const [open, setOpen] = useState(false);
+  const lc = cost.lines.get(line.id);
+  if (!lc) return null;
+  const off = Math.abs(lc.distributed - lc.planned) > 0.01;
+  const save = (distribution: Distribution) =>
+    update((p) => (kind === 'labor' ? { ...p, laborLines: p.laborLines.map((x) => (x.id === line.id ? { ...x, distribution } : x)) } : { ...p, expenseLines: p.expenseLines.map((x) => (x.id === line.id ? { ...x, distribution } : x)) }));
+  const pick = (v: string) => {
+    update((p) => setDistributionMethod(p, [line.id], v as DistMethod, cost));
+    if (v === 'manual' || v === 'custom') setOpen(true);
+  };
+  return (
+    <>
+      <SelectCell value={methodOf(line.distribution)} options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))} onChange={pick} />
+      <span className="dist-spark" title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : 'Aylık dağılım önizlemesi'}>
+        <Spark values={cost.months.map((m) => lc.monthly[m] ?? 0)} />
+      </span>
+      <button className={`link ${off ? 'warn' : ''}`} onClick={() => setOpen(true)} title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : `Aylara dağıtım takvimini aç — ${distLabel(line.distribution, Object.keys(lc.monthly).length)}`}>
+        {off ? '⚠' : '📅'}
+      </button>
+      {open && <DistributionEditor title={title} planned={lc.planned} currency={lc.currency} ownerId={lineSpanKey(cost.schedule, line)} distribution={line.distribution} onSave={save} onClose={() => setOpen(false)} />}
     </>
   );
 }
