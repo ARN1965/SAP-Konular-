@@ -10,9 +10,59 @@ export type ApprView = 'all' | 'approved' | 'unapproved';
 export interface CostViewPref {
   cur: CurView;
   appr: ApprView;
+  /** Seçili fazlar ('' = fazsız); tanımsız = tüm fazlar (yeni faz değerleri kendiliğinden dahil olur). */
+  phases?: string[];
+  /** WBS / Tanım metin süzgeci (yalnız tablo satırlarını daraltır, toplamları değiştirmez). */
+  q?: string;
 }
 export const DEFAULT_COST_VIEW: CostViewPref = { cur: 'try', appr: 'all' };
 export const APPR_LABEL: Record<ApprView, string> = { all: 'Tümü', approved: 'Yalnız onaylı', unapproved: 'Yalnız onaysız (turuncu)' };
+export const NO_PHASE_LABEL = 'Fazsız';
+
+const romanVal = (s: string): number | undefined => {
+  const m = /^(.*?)\s+([IVXLC]+)$/.exec(s);
+  if (!m) return undefined;
+  const v: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 };
+  let t = 0;
+  const r = m[2];
+  for (let i = 0; i < r.length; i++) t += v[r[i]] < (v[r[i + 1]] ?? 0) ? -v[r[i]] : v[r[i]];
+  return t;
+};
+const phaseCmp = (a: string, b: string) => {
+  const ra = romanVal(a);
+  const rb = romanVal(b);
+  if (ra !== undefined && rb !== undefined && a.replace(/\s+[IVXLC]+$/, '') === b.replace(/\s+[IVXLC]+$/, '')) return ra - rb;
+  return a.localeCompare(b, 'tr', { numeric: true });
+};
+
+/** Projedeki task faz değerleri (dinamik liste, FAZ I < FAZ II < ... sıralı) ve fazsız kalem var mı. */
+export function phaseValues(p: Project): { phases: string[]; hasNone: boolean } {
+  const set = new Set<string>();
+  let hasNone = false;
+  for (const n of p.nodes) if (n.kind === 'task') (n.phase ? set.add(n.phase) : (hasNone = true));
+  if (!set.size) return { phases: [], hasNone: false };
+  // WBS'e bağlı satırlar da fazsız sayılır
+  if (p.expenseLines.some((l) => p.nodes.find((n) => n.id === l.ownerId)?.kind === 'wbs')) hasNone = true;
+  return { phases: [...set].sort(phaseCmp), hasNone };
+}
+
+/** Geçerli faz süzgeci: projede kalmamış değerler atılır; boş/tanımsız = süzgeç yok. */
+export function effectivePhases(p: Project, view: CostViewPref): Set<string> | undefined {
+  if (!view.phases?.length) return undefined;
+  const { phases, hasNone } = phaseValues(p);
+  const valid = new Set([...phases, ...(hasNone ? [''] : [])]);
+  const sel = view.phases.filter((v) => valid.has(v));
+  return sel.length && sel.length < valid.size ? new Set(sel) : undefined;
+}
+
+/** Onay + faz süzgeci birlikte (VE). */
+export function costByView(p: Project, cost: CostResult, view: CostViewPref): CostResult {
+  const base = costByApproval(p, cost, view.appr);
+  const ph = effectivePhases(p, view);
+  if (!ph) return base;
+  const phaseOf = new Map(p.nodes.filter((n) => n.kind === 'task').map((n) => [n.id, n.phase ?? '']));
+  return filterCostLines(p, base, (lc) => ph.has(phaseOf.get(lc.ownerId) ?? ''));
+}
 
 /** Onay süzgecine göre maliyet sonucu; satırın sahibi task ise onay durumu task'ınkidir (WBS'e bağlı masraflar onaylı sayılır). */
 export function costByApproval(p: Project, cost: CostResult, appr: ApprView): CostResult {
@@ -90,9 +140,62 @@ export const fxLineText = (l: FxLine, to = 'TRY') => `${nf2(l.native)} ${l.curre
 const EMPTY: Bucket = { planned: {}, monthly: {} };
 const sumArr = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
+export const phaseLabel = (v: string) => v || NO_PHASE_LABEL;
+
+/** Seçili faz süzgecinin kısa metni ("Tümü" ya da "FAZ I, FAZ II"). */
+export function phaseSelectionText(p: Project, view: CostViewPref): string {
+  const ph = effectivePhases(p, view);
+  return ph ? [...ph].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : phaseCmp(a, b))).map(phaseLabel).join(', ') : 'Tümü';
+}
+
+/** WBS roll-up satırı tabloda görünsün mü? Metin süzgeci: kod/tanım eşleşen satırlar ve üst WBS'leri; faz süzgeci aktifken tutarı olmayan satırlar gizlenir. */
+export function visibleCostRows(rows: CostRow[], view: CostViewPref, phaseActive: boolean): CostRow[] {
+  const q = (view.q ?? '').trim().toLocaleLowerCase('tr');
+  let keep = rows.map(() => true);
+  if (phaseActive) keep = rows.map((r) => r.planned !== 0 || r.monthly !== 0);
+  if (q) {
+    const hit = rows.map((r) => `${r.code} ${r.name}`.toLocaleLowerCase('tr').includes(q));
+    const show = rows.map(() => false);
+    rows.forEach((r, i) => {
+      if (!hit[i]) return;
+      show[i] = true;
+      let d = r.depth;
+      for (let j = i - 1; j >= 0 && d > 0; j--) if (rows[j].depth < d) { show[j] = true; d = rows[j].depth; }
+    });
+    keep = keep.map((k, i) => k && show[i]);
+  }
+  return rows.filter((_, i) => keep[i]);
+}
+
+export interface PhaseBreakRow {
+  phase: string;
+  label: string;
+  /** Para birimi (TRY görünümünde yalnız TRY) başına işçilik / masraf / toplam. */
+  totals: { currency: Currency; labor: number; expense: number; planned: number }[];
+}
+
+/** Faz × (işçilik, masraf, toplam) özeti; seçili faz süzgeci ve onay/PB görünümüne uyar. */
+export function buildPhaseBreakdown(p: Project, cost: CostResult, view: CostViewPref): PhaseBreakRow[] {
+  const { phases, hasNone } = phaseValues(p);
+  if (!phases.length) return [];
+  const sel = effectivePhases(p, view);
+  const all = [...phases, ...(hasNone ? [''] : [])].filter((v) => !sel || sel.has(v));
+  return all.map((ph) => {
+    // tek fazlık bir görünümde de süzgeç uygulansın diye doğrudan hesapla
+    const only = { ...view, phases: undefined as string[] | undefined, q: undefined as string | undefined };
+    const fcApproval = costByApproval(p, cost, view.appr);
+    const phaseOf = new Map(p.nodes.filter((n) => n.kind === 'task').map((n) => [n.id, n.phase ?? '']));
+    const fc = filterCostLines(p, fcApproval, (lc) => (phaseOf.get(lc.ownerId) ?? '') === ph);
+    const tables = buildCostTables(p, fc, only);
+    const totals = tables.map((t) => ({ currency: t.currency, labor: t.total.labor, expense: t.total.expense, planned: t.total.planned }));
+    const nz = totals.filter((t) => t.planned !== 0);
+    return { phase: ph, label: phaseLabel(ph), totals: nz.length ? nz : totals.slice(0, 1) };
+  });
+}
+
 /** Görünüme göre tablo(lar): TRY görünümünde tek tablo (aylık kurla çevrilmiş), planlanan PB görünümünde para birimi başına bir tablo. */
 export function buildCostTables(p: Project, cost: CostResult, view: CostViewPref): CostTable[] {
-  const fc = costByApproval(p, cost, view.appr);
+  const fc = costByView(p, cost, view);
   const months = cost.months;
   const root = rootNode(p);
   if (!root) return [];

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from '../store';
 import { flatten, rootNode, ancestorIds } from '../lib/tree';
 import { actualTotalBase, actualMonthBase, computeActuals, OVERRUN_RATIO, overrun } from '../lib/timesheet';
@@ -8,7 +8,23 @@ import { monthLabel } from '../lib/dates';
 import { rebaseFx } from '../lib/fx';
 import { computeRevenue } from '../lib/revenue';
 import { exportCostSummary } from '../lib/excel';
-import { APPR_LABEL, DEFAULT_COST_VIEW, buildCostTables, costByApproval, fxBreakdown, fxLineText, fxNote, type CostViewPref, type FxLine } from '../lib/costView';
+import {
+  APPR_LABEL,
+  DEFAULT_COST_VIEW,
+  buildCostTables,
+  buildPhaseBreakdown,
+  costByView,
+  effectivePhases,
+  fxBreakdown,
+  fxLineText,
+  fxNote,
+  phaseLabel,
+  phaseSelectionText,
+  phaseValues,
+  visibleCostRows,
+  type CostViewPref,
+  type FxLine,
+} from '../lib/costView';
 import { FxPanel } from './FxPanel';
 import { ApprovalSummary } from './ApprovalSummary';
 import { usePref } from './resize';
@@ -19,6 +35,37 @@ const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.s
 export function CostView() {
   const { currentId } = useStore();
   return <CostViewInner key={currentId} projectKey={currentId} />;
+}
+
+/** Tablo başlığındaki Excel benzeri ▼ süzgeç açılır kutusu. */
+function HeadFilter({ label, active, children }: { label: string; active: boolean; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('keydown', key, true);
+    return () => {
+      document.removeEventListener('pointerdown', down, true);
+      document.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
+  return (
+    <span ref={ref} className="head-flt">
+      <button className={`flt-btn ${active ? 'on' : ''}`} title={`${label} sütununu filtrele`} aria-label={`${label} filtresi`} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        ▼
+      </button>
+      {open && (
+        <div className="head-flt-menu" role="dialog" aria-label={`${label} filtresi`}>
+          {children}
+        </div>
+      )}
+    </span>
+  );
 }
 
 function CostViewInner({ projectKey }: { projectKey: string }) {
@@ -34,16 +81,41 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
   Object.keys(project.fx).forEach((c) => used.add(c));
   const others = [...used].filter((c) => c !== base).sort();
 
+  const pv = useMemo(() => phaseValues(project), [project]);
+  const hasPhases = pv.phases.length > 0;
+  const allPhases = useMemo(() => [...pv.phases, ...(pv.hasNone ? [''] : [])], [pv]);
+  const phSel = useMemo(() => effectivePhases(project, view), [project, view]);
+  const phaseActive = !!phSel;
+  const togglePhase = (v: string, on: boolean) => {
+    const cur = new Set(phSel ?? allPhases);
+    if (on) cur.add(v);
+    else if (cur.size > 1) cur.delete(v);
+    setView({ ...view, phases: cur.size >= allPhases.length ? undefined : [...cur] });
+  };
+  const onlyPhase = (v: string) => setView({ ...view, phases: [v] });
+
   const tables = useMemo(() => buildCostTables(project, cost, view), [project, cost, view]);
   const note = useMemo(() => fxNote(project, cost, view), [project, cost, view]);
+  const phaseRows = useMemo(() => (hasPhases ? buildPhaseBreakdown(project, cost, view) : []), [project, cost, view, hasPhases]);
   const native = view.cur === 'native';
+  const filterText = [view.appr !== 'all' ? APPR_LABEL[view.appr] : '', phaseActive ? phaseSelectionText(project, view) : ''].filter(Boolean).join(' · ');
   const fxBy = useMemo(() => {
-    const fc = costByApproval(project, cost, view.appr);
+    const fc = costByView(project, cost, view);
     const m = new Map<string, FxLine[]>();
     for (const r of rows) m.set(r.node.id, fxBreakdown(project, fc, r.node.id, cost.months));
     const rootId = rootNode(project)?.id;
-    return { rows: m, root: rootId ? fxBreakdown(project, fc, rootId, cost.months) : [] };
-  }, [project, cost, view.appr, rows]);
+    // WBS başına tutarı olan fazlar (Faz sütunu)
+    const ph = new Map<string, Set<string>>();
+    for (const lc of fc.lines.values()) {
+      const n = project.nodes.find((x) => x.id === lc.ownerId);
+      const f = n && n.kind === 'task' ? (n.phase ?? '') : '';
+      for (const id of [lc.ownerId, ...ancestorIds(project, lc.ownerId)]) {
+        if (!ph.has(id)) ph.set(id, new Set());
+        ph.get(id)!.add(f);
+      }
+    }
+    return { rows: m, root: rootId ? fxBreakdown(project, fc, rootId, cost.months) : [], phases: ph };
+  }, [project, cost, view, rows]);
 
   const actuals = useMemo(() => computeActuals(project), [project]);
   const plannedHours = useMemo(() => {
@@ -103,6 +175,24 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
           ⬇ Bu görünümü Excel'e aktar
         </Btn>
       </div>
+      {hasPhases && (
+        <div className="row-gap cost-view-bar cost-phase-bar" role="group" aria-label="Faz süzgeci" data-testid="phase-bar">
+          <span className="muted">Faz:</span>
+          <span className="seg" role="group" aria-label="Faz seçimi">
+            <Btn active={!phaseActive} onClick={() => setView({ ...view, phases: undefined })} title="Tüm fazlar (yeni faz değerleri otomatik dahil olur)">
+              Tümü
+            </Btn>
+          </span>
+          {allPhases.map((v) => (
+            <label key={v || '_none'} className={`phase-chip ${phSel?.has(v) ? 'on' : ''}`} title={`${phaseLabel(v)} kalemlerini dahil et / çıkar`}>
+              <input type="checkbox" checked={phSel ? phSel.has(v) : true} onChange={(e) => togglePhase(v, e.target.checked)} /> {phaseLabel(v)}{' '}
+              <button className="link-btn phase-only" title={`Yalnız ${phaseLabel(v)}`} onClick={(e) => { e.preventDefault(); onlyPhase(v); }}>
+                yalnız
+              </button>
+            </label>
+          ))}
+        </div>
+      )}
       <p className="muted cost-fx-note" data-testid="fx-note">
         {note}
       </p>
@@ -129,7 +219,7 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
           })}
         </div>
       </div>
-      {!tables.length || tables.every((t) => t.total.planned === 0 && t.total.monthly === 0) ? <p className="muted">Seçili görünümde (“{APPR_LABEL[view.appr]}”) tutar yok. Birim ücretler girilmediyse işçilik maliyeti 0 görünür.</p> : null}
+      {!tables.length || tables.every((t) => t.total.planned === 0 && t.total.monthly === 0) ? <p className="muted">Seçili görünümde{filterText ? ` (“${filterText}”)` : ''} tutar yok. Birim ücretler girilmediyse işçilik maliyeti 0 görünür.</p> : null}
 
       {fxBy.root.length > 0 && (
         <details className="cost-fx-detail" open={fxBy.root.some((l) => l.currency !== project.baseCurrency)}>
@@ -194,19 +284,91 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
 
       <ApprovalSummary />
 
-      {tables.map((t) => (
+      {hasPhases && (
+        <div data-testid="phase-breakdown">
+          <h3>Faz kırılımı{filterText ? ` (${filterText})` : ''}</h3>
+          <table className="grid" style={{ maxWidth: 640 }}>
+            <thead>
+              <tr>
+                <th>Faz</th>
+                <th>PB</th>
+                <th className="num">İşçilik</th>
+                <th className="num">Masraf</th>
+                <th className="num">Toplam</th>
+              </tr>
+            </thead>
+            <tbody>
+              {phaseRows.flatMap((r) =>
+                r.totals.map((t, i) => (
+                  <tr key={r.phase + t.currency} data-phase={r.phase} data-cur={t.currency}>
+                    <td>{i === 0 ? r.label : ''}</td>
+                    <td>{t.currency}</td>
+                    <td className="num">{fmtZ(t.labor)}</td>
+                    <td className="num">{fmtZ(t.expense)}</td>
+                    <td className="num"><b>{fmtZ(t.planned)}</b></td>
+                  </tr>
+                )),
+              )}
+              {tables.map((t) => (
+                <tr key={'sum' + t.currency} className="sum-row" data-cur={t.currency}>
+                  <td>Toplam</td>
+                  <td>{t.currency}</td>
+                  <td className="num">{fmtZ(t.total.labor)}</td>
+                  <td className="num">{fmtZ(t.total.expense)}</td>
+                  <td className="num"><b>{fmtZ(t.total.planned)}</b></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tables.map((t) => {
+        const shown = visibleCostRows(t.rows, view, phaseActive);
+        return (
         <div key={t.currency}>
-          <h3>WBS bazında roll-up ({t.currency}{view.appr === 'all' ? '' : ' · ' + APPR_LABEL[view.appr]})</h3>
+          <h3>WBS bazında roll-up ({t.currency}{filterText ? ' · ' + filterText : ''})</h3>
           {native && (
             <p className="muted" style={{ margin: '0 0 4px' }}>
               Bu tablo yalnızca <b>{t.currency}</b> cinsinden girilen kalemleri gösterir (çevrilmemiş). Diğer para birimleri kendi tablolarındadır; hepsinin TRY karşılığı için “TRY göster”i seçin.
             </p>
           )}
+          {(view.q || phaseActive) && (
+            <p className="muted" style={{ margin: '0 0 4px' }}>
+              {shown.length}/{t.rows.length} WBS satırı gösteriliyor{phaseActive ? ' (seçili fazlarda tutarı olmayanlar gizlendi)' : ''}.{' '}
+              {view.q && <button className="link-btn" onClick={() => setView({ ...view, q: undefined })}>Metin süzgecini temizle</button>}
+            </p>
+          )}
           <table className="grid" data-cur={t.currency}>
             <thead>
               <tr>
-                <th>WBS</th>
-                <th>Tanım</th>
+                <th>
+                  WBS
+                  <HeadFilter label="WBS / Tanım" active={!!view.q}>
+                    <input className="flt-text" autoFocus placeholder="WBS kodu veya tanım içerir…" aria-label="WBS veya tanım içerir" value={view.q ?? ''} onChange={(e) => setView({ ...view, q: e.target.value || undefined })} />
+                    <button className="btn ghost" disabled={!view.q} onClick={() => setView({ ...view, q: undefined })}>Temizle</button>
+                  </HeadFilter>
+                </th>
+                <th>
+                  Tanım
+                  <HeadFilter label="Tanım" active={!!view.q}>
+                    <input className="flt-text" placeholder="WBS kodu veya tanım içerir…" aria-label="Tanım içerir" value={view.q ?? ''} onChange={(e) => setView({ ...view, q: e.target.value || undefined })} />
+                    <button className="btn ghost" disabled={!view.q} onClick={() => setView({ ...view, q: undefined })}>Temizle</button>
+                  </HeadFilter>
+                </th>
+                {hasPhases && (
+                  <th>
+                    Faz
+                    <HeadFilter label="Faz" active={phaseActive}>
+                      {allPhases.map((v) => (
+                        <label key={v || '_none'} className="flt-one">
+                          <input type="checkbox" checked={phSel ? phSel.has(v) : true} onChange={(e) => togglePhase(v, e.target.checked)} /> {phaseLabel(v)}
+                        </label>
+                      ))}
+                      <button className="btn ghost" disabled={!phaseActive} onClick={() => setView({ ...view, phases: undefined })}>Tümünü seç</button>
+                    </HeadFilter>
+                  </th>
+                )}
                 <th className="num">İşçilik</th>
                 <th className="num">Masraf</th>
                 <th className="num">Toplam plan</th>
@@ -215,14 +377,16 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
               </tr>
             </thead>
             <tbody>
-              {t.rows.map((r) => {
+              {shown.map((r) => {
                 const d = r.monthly - r.planned;
                 const det = native ? [] : (fxBy.rows.get(r.id) ?? []);
                 const tip = det.length ? `Kur dökümü:\n${det.map((l) => fxLineText(l, t.currency)).join('\n')}` : undefined;
+                const fz = [...(fxBy.phases.get(r.id) ?? [])].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'tr', { numeric: true })));
                 return (
                   <tr key={r.id} className={r.depth === 0 ? 'wbs-row' : ''}>
                     <td style={{ paddingLeft: 6 + r.depth * 14 }}>{r.code}</td>
                     <td>{r.name}</td>
+                    {hasPhases && <td className="phase-cell" data-testid="wbs-phases">{fz.map(phaseLabel).join(', ')}</td>}
                     <td className="num" title={tip}>{fmtZ(r.labor)}</td>
                     <td className="num" title={tip}>{fmtZ(r.expense)}</td>
                     <td className="num" title={tip}>
@@ -237,7 +401,9 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
             </tbody>
           </table>
         </div>
-      ))}
+        );
+      })}
+
 
       <h3>Planlanan vs Gerçekleşen — işçilik ({base})</h3>
       {actuals.totalHours === 0 ? (
@@ -347,7 +513,7 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
         const maxMonth = Math.max(1, ...t.total.months);
         return (
           <div key={t.currency} data-cur={t.currency}>
-            <h3>Aylık maliyet ({t.currency}{view.appr === 'all' ? '' : ' · ' + APPR_LABEL[view.appr]})</h3>
+            <h3>Aylık maliyet ({t.currency}{filterText ? ' · ' + filterText : ''})</h3>
             <div className="chart">
               {months.map((m, i) => (
                 <div key={m} className="bar-col" title={`${monthLabel(m)}: işçilik ${fmt(t.laborMonths[i])}, masraf ${fmt(t.expenseMonths[i])} ${t.currency}`}>
@@ -378,7 +544,7 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {t.rows.map((r) => (
+                  {visibleCostRows(t.rows, view, phaseActive).map((r) => (
                     <tr key={r.id} className={r.depth === 0 ? 'wbs-row' : ''}>
                       <td className="sticky" style={{ paddingLeft: 6 + r.depth * 14 }}>
                         {r.code ? `${r.code} ` : ''}

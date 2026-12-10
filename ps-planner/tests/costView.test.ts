@@ -113,7 +113,7 @@ describe('Maliyet özeti görünümleri (TRY / planlanan PB, onay süzgeci)', ()
     const info = XLSX.utils.sheet_to_json<string[]>(wb.Sheets['Görünüm'], { header: 1 });
     expect(String(info[2][1])).toMatch(/onaysız/i);
     const wb2 = XLSX.read(exportCostSummary(p, V('try', 'all')), { type: 'array' });
-    expect(wb2.SheetNames).toEqual(['Görünüm', 'Maliyet TRY']);
+    expect(wb2.SheetNames).toEqual(['Görünüm', 'Maliyet TRY', 'Faz kırılımı']);
   });
 
   it('tüm task onaysız yapılınca onaylı görünüm sıfır olur', () => {

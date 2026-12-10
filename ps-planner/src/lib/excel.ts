@@ -31,7 +31,7 @@ import {
   ymOf,
 } from './dates';
 import { computeCosts, evenSplit, expenseLinePlanned, laborLinePlanned } from './calc';
-import { APPR_LABEL, buildCostTables, costTableToRows, fxNote, type CostViewPref } from './costView';
+import { APPR_LABEL, buildCostTables, buildPhaseBreakdown, costTableToRows, effectivePhases, fxNote, phaseSelectionText, visibleCostRows, type CostViewPref } from './costView';
 import { MS_STATUS_LABEL, computeRevenue, milestonesOf, monthDate } from './revenue';
 import { applyDependencies, computeSchedule, lineSpanKey } from './schedule';
 import { childIndex, renumber, uid } from './tree';
@@ -361,12 +361,24 @@ export function exportCostSummary(p: Project, view: CostViewPref): Uint8Array {
     ['Proje', p.name],
     ['Para birimi görünümü', view.cur === 'try' ? 'TRY (aylık kur tahminiyle çevrilmiş)' : 'Planlanan para biriminde (çevrim yok)'],
     ['Bütçe onayı', APPR_LABEL[view.appr]],
+    ['Faz süzgeci', phaseSelectionText(p, view)],
+    ['WBS / Tanım metin süzgeci', view.q?.trim() || '—'],
     ['Kur notu', fxNote(p, cost, view)],
   ];
   XLSX.utils.book_append_sheet(wb, sheetFromRows(info, [24, 90]), 'Görünüm');
-  for (const t of buildCostTables(p, cost, view)) {
-    const rows = costTableToRows(t, cost.months, monthLabel) as Cell[][];
+  const tables = buildCostTables(p, cost, view);
+  const phaseActive = !!effectivePhases(p, view);
+  for (const t of tables) {
+    const rows = costTableToRows({ ...t, rows: visibleCostRows(t.rows, view, phaseActive) }, cost.months, monthLabel) as Cell[][];
     XLSX.utils.book_append_sheet(wb, sheetFromRows(rows, [14, 32, 6, 14, 14, 14, 16, ...cost.months.map(() => 12)]), `Maliyet ${t.currency}`);
+  }
+  const pb = buildPhaseBreakdown(p, cost, view);
+  if (pb.length) {
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const rows: Cell[][] = [['Faz', 'PB', 'İşçilik', 'Masraf', 'Toplam']];
+    for (const r of pb) for (const t of r.totals) rows.push([r.label, t.currency, r2(t.labor), r2(t.expense), r2(t.planned)]);
+    for (const t of tables) rows.push(['TOPLAM', t.currency, r2(t.total.labor), r2(t.total.expense), r2(t.total.planned)]);
+    XLSX.utils.book_append_sheet(wb, sheetFromRows(rows, [18, 6, 16, 16, 16]), 'Faz kırılımı');
   }
   const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
   return new Uint8Array(out);
