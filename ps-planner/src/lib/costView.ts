@@ -1,5 +1,5 @@
 import type { Currency, Project, YearMonth } from '../types';
-import { bucketMonthlyBase, filterCostLines, nodeTotals, type Bucket, type CostResult } from './calc';
+import { bucketMonthlyBase, bucketPlannedBase, filterCostLines, nodeTotals, type Bucket, type CostResult } from './calc';
 import { isUnapprovedTask } from './approval';
 import { fxSummary, rebaseFx } from './fx';
 import { flatten, rootNode } from './tree';
@@ -57,6 +57,35 @@ export interface CostTable {
   laborMonths: number[];
   expenseMonths: number[];
 }
+
+export interface FxLine {
+  currency: Currency;
+  native: number;
+  rate: number;
+  base: number;
+}
+
+/** Bir WBS/task için para birimi bazında: planlanan tutar × (ağırlıklı ortalama) kur = TRY karşılığı. `cost` onay süzgeciyle süzülmüş olmalı. */
+export function fxBreakdown(p: Project, cost: CostResult, id: string, months: YearMonth[]): FxLine[] {
+  const pv = tryProject(p, months);
+  const n = cost.nodes.get(id);
+  if (!n) return [];
+  const cur = new Set<Currency>([...Object.keys(n.labor.planned), ...Object.keys(n.expense.planned)]);
+  const out: FxLine[] = [];
+  for (const c of [...cur].sort()) {
+    const native = (n.labor.planned[c] ?? 0) + (n.expense.planned[c] ?? 0);
+    if (!native) continue;
+    const monthly: Record<YearMonth, number> = {};
+    for (const b of [n.labor, n.expense]) for (const [m, v] of Object.entries(b.monthly[c] ?? {})) monthly[m] = (monthly[m] ?? 0) + v;
+    const base = bucketPlannedBase(pv, { planned: { [c]: native }, monthly: { [c]: monthly } });
+    out.push({ currency: c, native, rate: native ? base / native : 1, base });
+  }
+  return out;
+}
+
+const nf2 = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const nf4 = (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 4 });
+export const fxLineText = (l: FxLine, to = 'TRY') => `${nf2(l.native)} ${l.currency}${l.currency === to ? '' : ` × ${nf4(l.rate)}`} = ${nf2(l.base)} ${to}`;
 
 const EMPTY: Bucket = { planned: {}, monthly: {} };
 const sumArr = (a: number[]) => a.reduce((x, y) => x + y, 0);

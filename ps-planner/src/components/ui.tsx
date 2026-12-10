@@ -17,7 +17,8 @@ export function fmtZ(n: number | undefined | null, decimals = 2): string {
 export function parseNum(s: string): number | undefined {
   const t = s.trim().replace(/\s/g, '');
   if (!t) return undefined;
-  const norm = /,/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t;
+  // "46.000" Türkçe biçimde binlik ayraçtır (fmt çıktısı); "1.5" ise ondalık kalır.
+  const norm = /,/.test(t) ? t.replace(/\./g, '').replace(',', '.') : /^[-+]?\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t;
   const n = Number(norm);
   return Number.isFinite(n) ? n : undefined;
 }
@@ -73,6 +74,7 @@ export function NumCell(props: {
   }, [props.value]);
   const commit = () => {
     focused.current = false;
+    if (v === show(props.value)) return;
     let n = parseNum(v);
     if (n === undefined) {
       setV(show(props.value));

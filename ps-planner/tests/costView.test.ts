@@ -6,7 +6,8 @@ import { computeCosts } from '../src/lib/calc';
 import { applyForecast } from '../src/lib/fx';
 import { addExpenseLine, updateExpenseLine } from '../src/lib/lines';
 import { setBudgetApproved } from '../src/lib/approval';
-import { buildCostTables, costByApproval, expenseMatchesApproval, fxNote, hiddenByApproval, tryProject, type CostViewPref } from '../src/lib/costView';
+import { buildCostTables, costByApproval, expenseMatchesApproval, fxBreakdown, fxLineText, fxNote, hiddenByApproval, tryProject, type CostViewPref } from '../src/lib/costView';
+import { setDistributionMethod, type DistMethod } from '../src/lib/expenses';
 import { exportCostSummary } from '../src/lib/excel';
 import { rootNode } from '../src/lib/tree';
 import type { Project, TaskNode } from '../src/types';
@@ -120,6 +121,53 @@ describe('Maliyet özeti görünümleri (TRY / planlanan PB, onay süzgeci)', ()
     const c = computeCosts(all);
     const [a] = buildCostTables(all, c, V('try', 'approved'));
     expect(a.total.planned).toBe(0);
+  });
+});
+
+describe('MASA 6: 46.000 USD + 6.300 EUR TRY çevrimi ve kur dökümü', () => {
+  const m6 = tbs.nodes.find((n) => n.kind === 'wbs' && /MASA 6/.test(n.name))!;
+  const task = tbs.nodes.find((n) => n.kind === 'task' && n.parentId === m6.id)!;
+  const enter = (p: Project, owner: string, cur: 'USD' | 'EUR', amount: number, method?: DistMethod) => {
+    const a = addExpenseLine(p, owner);
+    let q = updateExpenseLine(a.project, a.id, { name: cur, quantity: 1, unitPrice: amount, currency: cur });
+    if (method) q = setDistributionMethod(q, [a.id], method, computeCosts(q));
+    return q;
+  };
+
+  it('sabit kurla (51/38) TRY karşılığı 2.585.400 ve satır/özet/döküm tutarlı', () => {
+    for (const method of [undefined, 'even', 'front', 'back', 'bell', 's'] as const) {
+      let p = enter(tbs, task.id, 'USD', 46000, method);
+      p = enter(p, m6.id, 'EUR', 6300, method); // WBS'e doğrudan bağlı satır
+      const cost = computeCosts(p);
+      const [t] = buildCostTables(p, cost, V('try', 'all'));
+      const row = t.rows.find((r) => r.id === m6.id)!;
+      expect(row.expense).toBeCloseTo(46000 * 51 + 6300 * 38, 2);
+      expect(row.monthly).toBeCloseTo(row.expense, 2);
+      const fb = fxBreakdown(p, cost, m6.id, cost.months);
+      expect(fb.map((l) => l.currency)).toEqual(['EUR', 'USD']);
+      expect(fb.reduce((s, l) => s + l.base, 0)).toBeCloseTo(row.planned, 2);
+      expect(fxLineText(fb.find((l) => l.currency === 'USD')!)).toContain('46.000,00 USD × 51 = 2.346.000,00 TRY');
+    }
+  });
+
+  it('aylık kur tahmini varken TRY = Σ ay × o ayın kuru; döküm ortalama kuru gösterir', () => {
+    let p = enter(tbs, task.id, 'USD', 46000);
+    p = enter(p, task.id, 'EUR', 6300);
+    const months = computeCosts(p).months;
+    p = applyForecast(p, 'USD', { start: months[0], rate: 51, annualPct: 17, method: 'compound' }, months);
+    p = applyForecast(p, 'EUR', { start: months[0], rate: 38, annualPct: 17, method: 'compound' }, months);
+    const cost = computeCosts(p);
+    const [t] = buildCostTables(p, cost, V('try', 'all'));
+    const row = t.rows.find((r) => r.id === m6.id)!;
+    const manual = ['USD', 'EUR'].reduce(
+      (s, c) => s + Object.entries(cost.nodes.get(m6.id)!.expense.monthly[c] ?? {}).reduce((a, [m, v]) => a + v * (p.fxMonthly![c][m] ?? 0), 0),
+      0,
+    );
+    expect(row.expense).toBeCloseTo(manual, 1);
+    expect(row.expense).toBeGreaterThan(46000 * 51 + 6300 * 38);
+    const usd = fxBreakdown(p, cost, m6.id, months).find((l) => l.currency === 'USD')!;
+    expect(usd.rate).toBeGreaterThan(51);
+    expect(usd.base).toBeCloseTo(46000 * usd.rate, 2);
   });
 });
 

@@ -8,7 +8,7 @@ import { monthLabel } from '../lib/dates';
 import { rebaseFx } from '../lib/fx';
 import { computeRevenue } from '../lib/revenue';
 import { exportCostSummary } from '../lib/excel';
-import { APPR_LABEL, DEFAULT_COST_VIEW, buildCostTables, fxNote, type CostViewPref } from '../lib/costView';
+import { APPR_LABEL, DEFAULT_COST_VIEW, buildCostTables, costByApproval, fxBreakdown, fxLineText, fxNote, type CostViewPref, type FxLine } from '../lib/costView';
 import { FxPanel } from './FxPanel';
 import { ApprovalSummary } from './ApprovalSummary';
 import { usePref } from './resize';
@@ -28,7 +28,6 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
   const base = project.baseCurrency;
   const rows = useMemo(() => flatten(project, true).filter((r) => r.node.kind === 'wbs'), [project]);
   const months = cost.months;
-
   const used = new Set<string>([base]);
   project.laborTypes.forEach((t) => used.add(t.currency));
   project.expenseLines.forEach((l) => used.add(l.currency));
@@ -38,6 +37,13 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
   const tables = useMemo(() => buildCostTables(project, cost, view), [project, cost, view]);
   const note = useMemo(() => fxNote(project, cost, view), [project, cost, view]);
   const native = view.cur === 'native';
+  const fxBy = useMemo(() => {
+    const fc = costByApproval(project, cost, view.appr);
+    const m = new Map<string, FxLine[]>();
+    for (const r of rows) m.set(r.node.id, fxBreakdown(project, fc, r.node.id, cost.months));
+    const rootId = rootNode(project)?.id;
+    return { rows: m, root: rootId ? fxBreakdown(project, fc, rootId, cost.months) : [] };
+  }, [project, cost, view.appr, rows]);
 
   const actuals = useMemo(() => computeActuals(project), [project]);
   const plannedHours = useMemo(() => {
@@ -125,6 +131,45 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
       </div>
       {!tables.length || tables.every((t) => t.total.planned === 0 && t.total.monthly === 0) ? <p className="muted">Seçili görünümde (“{APPR_LABEL[view.appr]}”) tutar yok. Birim ücretler girilmediyse işçilik maliyeti 0 görünür.</p> : null}
 
+      {fxBy.root.length > 0 && (
+        <details className="cost-fx-detail" open={fxBy.root.some((l) => l.currency !== project.baseCurrency)}>
+          <summary>
+            <b>Kur dökümü</b> — planlanan para birimi → TRY karşılığı (toplam)
+          </summary>
+          <table className="grid" data-testid="fx-breakdown" style={{ marginTop: 6, maxWidth: 640 }}>
+            <thead>
+              <tr>
+                <th>PB</th>
+                <th className="num">Planlanan tutar</th>
+                <th className="num">Ort. kur</th>
+                <th className="num">TRY karşılığı</th>
+              </tr>
+            </thead>
+            <tbody>
+              {fxBy.root.map((l) => (
+                <tr key={l.currency} data-cur={l.currency}>
+                  <td>{l.currency}</td>
+                  <td className="num">{fmt(l.native)}</td>
+                  <td className="num">{l.currency === 'TRY' ? '—' : fmt(l.rate, 4)}</td>
+                  <td className="num">{fmt(l.base)}</td>
+                </tr>
+              ))}
+              <tr className="sum-row">
+                <td colSpan={3}>
+                  <b>Toplam (TRY)</b>
+                </td>
+                <td className="num">
+                  <b>{fmt(fxBy.root.reduce((s, l) => s + l.base, 0))}</b>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <p className="muted" style={{ marginTop: 4 }}>
+            Ort. kur = tutarın aylara dağılımına göre ağırlıklandırılmış aylık kur; kur tablosunda olmayan ayda ilk/son tanımlı kur (yoksa sabit kur) kullanılır. WBS satırlarının üzerine gelince o satırın dökümü görünür.
+          </p>
+        </details>
+      )}
+
       <h3>Para birimi ve kurlar</h3>
       <div className="row-gap">
         <label>
@@ -152,6 +197,11 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
       {tables.map((t) => (
         <div key={t.currency}>
           <h3>WBS bazında roll-up ({t.currency}{view.appr === 'all' ? '' : ' · ' + APPR_LABEL[view.appr]})</h3>
+          {native && (
+            <p className="muted" style={{ margin: '0 0 4px' }}>
+              Bu tablo yalnızca <b>{t.currency}</b> cinsinden girilen kalemleri gösterir (çevrilmemiş). Diğer para birimleri kendi tablolarındadır; hepsinin TRY karşılığı için “TRY göster”i seçin.
+            </p>
+          )}
           <table className="grid" data-cur={t.currency}>
             <thead>
               <tr>
@@ -167,14 +217,17 @@ function CostViewInner({ projectKey }: { projectKey: string }) {
             <tbody>
               {t.rows.map((r) => {
                 const d = r.monthly - r.planned;
+                const det = native ? [] : (fxBy.rows.get(r.id) ?? []);
+                const tip = det.length ? `Kur dökümü:\n${det.map((l) => fxLineText(l, t.currency)).join('\n')}` : undefined;
                 return (
                   <tr key={r.id} className={r.depth === 0 ? 'wbs-row' : ''}>
                     <td style={{ paddingLeft: 6 + r.depth * 14 }}>{r.code}</td>
                     <td>{r.name}</td>
-                    <td className="num">{fmtZ(r.labor)}</td>
-                    <td className="num">{fmtZ(r.expense)}</td>
-                    <td className="num">
+                    <td className="num" title={tip}>{fmtZ(r.labor)}</td>
+                    <td className="num" title={tip}>{fmtZ(r.expense)}</td>
+                    <td className="num" title={tip}>
                       <b>{fmtZ(r.planned)}</b>
+                      {det.some((l) => l.currency !== t.currency) && <span className="muted" aria-label="Kur dökümü var"> ⓘ</span>}
                     </td>
                     <td className="num">{fmtZ(r.monthly)}</td>
                     <td className={`num ${Math.abs(d) > 0.01 ? 'warn' : ''}`}>{Math.abs(d) > 0.01 ? fmt(d) : ''}</td>
