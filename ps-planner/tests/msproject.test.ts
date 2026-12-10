@@ -6,7 +6,7 @@ import { computeSchedule, isViolated, taskEnd } from '../src/lib/schedule';
 import type { TaskNode } from '../src/types';
 
 const XML = readFileSync(new URL('../src/sample/tbs.xml', import.meta.url), 'utf8');
-const UNAPPROVED_UIDS = [48, 49, 59, 90, 91, 92, 93, 94, 95, 103];
+const UNAPPROVED_UIDS = [48, 49, 59, 70, 71, 90, 91, 92, 93, 94, 95, 99, 100, 103, 133, 134, 135];
 
 /** Uygulamadan bağımsız ham toplamlar (regex ile). */
 function rawWork() {
@@ -85,8 +85,8 @@ describe('MS Project (MSPDI) içe aktarma — TBS Dijitalleşme Projesi', () => 
     expect(root.end).toBe('2030-01-30');
   });
 
-  it('turuncu (bütçesi onaysız) 10 görev Flag1 alanından işaretlenir', () => {
-    expect(report.unapproved).toBe(10);
+  it('turuncu (bütçesi onaysız) 17 görev Flag1 alanından işaretlenir', () => {
+    expect(report.unapproved).toBe(17);
     expect(report.unapprovedSource).toBe('flag');
     const un = project.nodes.filter((n): n is TaskNode => n.kind === 'task' && n.budgetApproved === false).map((t) => Number(t.id.slice(1)));
     expect(un.sort((a, b) => a - b)).toEqual(UNAPPROVED_UIDS);
