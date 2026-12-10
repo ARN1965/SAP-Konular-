@@ -2,17 +2,28 @@ import { useMemo } from 'react';
 import { useStore } from '../store';
 import { flatten, rootNode, ancestorIds } from '../lib/tree';
 import { actualTotalBase, actualMonthBase, computeActuals, OVERRUN_RATIO, overrun } from '../lib/timesheet';
-import { bucketMonthlyBase, monthTotalsByCurrency, nodeTotals, nodeTotalsByCurrency } from '../lib/calc';
+import { bucketMonthlyBase, nodeTotals } from '../lib/calc';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
 import { rebaseFx } from '../lib/fx';
 import { computeRevenue } from '../lib/revenue';
+import { exportCostSummary } from '../lib/excel';
+import { APPR_LABEL, DEFAULT_COST_VIEW, buildCostTables, fxNote, type CostViewPref } from '../lib/costView';
 import { FxPanel } from './FxPanel';
 import { ApprovalSummary } from './ApprovalSummary';
-import { NumCell, SelectCell, fmt, fmtZ } from './ui';
+import { usePref } from './resize';
+import { Btn, NumCell, SelectCell, downloadBlob, fmt, fmtZ, safeFileName } from './ui';
+
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 export function CostView() {
-  const { project, cost, update } = useStore();
+  const { currentId } = useStore();
+  return <CostViewInner key={currentId} projectKey={currentId} />;
+}
+
+function CostViewInner({ projectKey }: { projectKey: string }) {
+  const { project, cost, update, notify } = useStore();
+  const [view, setView] = usePref<CostViewPref>(`cost-view-${projectKey}`, DEFAULT_COST_VIEW);
   const root = rootNode(project)!;
   const base = project.baseCurrency;
   const rows = useMemo(() => flatten(project, true).filter((r) => r.node.kind === 'wbs'), [project]);
@@ -24,12 +35,9 @@ export function CostView() {
   Object.keys(project.fx).forEach((c) => used.add(c));
   const others = [...used].filter((c) => c !== base).sort();
 
-  const rootTot = nodeTotals(project, cost, root.id);
-  const byCur = nodeTotalsByCurrency(cost, root.id);
-  const monthLabor = months.map((m) => bucketMonthlyBase(project, cost.nodes.get(root.id)?.labor ?? { planned: {}, monthly: {} }, m));
-  const monthExp = months.map((m) => bucketMonthlyBase(project, cost.nodes.get(root.id)?.expense ?? { planned: {}, monthly: {} }, m));
-  const maxMonth = Math.max(1, ...months.map((_, i) => monthLabor[i] + monthExp[i]));
-  const diff = rootTot.monthly - rootTot.planned;
+  const tables = useMemo(() => buildCostTables(project, cost, view), [project, cost, view]);
+  const note = useMemo(() => fxNote(project, cost, view), [project, cost, view]);
+  const native = view.cur === 'native';
 
   const actuals = useMemo(() => computeActuals(project), [project]);
   const plannedHours = useMemo(() => {
@@ -59,7 +67,63 @@ export function CostView() {
   return (
     <div className="page">
       <h2>Maliyet özeti</h2>
-      <p className="lead">WBS bazında toplamlar alt elemanlardan otomatik toplanır. Farklı para birimleri, aşağıdaki kurlarla ana para birimine çevrilerek toplanır.</p>
+      <p className="lead">WBS bazında toplamlar alt elemanlardan otomatik toplanır. Aşağıdaki “Görünüm” ile tutarları TRY'ye (aylık kur tahminiyle) çevirerek ya da planlanan para biriminde, ayrı toplamlarla görebilir; onaylı/onaysız bütçeyi ayrı inceleyebilirsiniz.</p>
+
+      <h3>Görünüm</h3>
+      <div className="row-gap cost-view-bar" role="group" aria-label="Maliyet özeti görünümü">
+        <span className="muted">Para birimi:</span>
+        <span className="seg" role="group" aria-label="Para birimi görünümü">
+          <Btn active={!native} onClick={() => setView({ ...view, cur: 'try' })} title="Her ayın tutarı o ayın kur tahminiyle TRY'ye çevrilip toplanır">
+            TRY göster
+          </Btn>
+          <Btn active={native} onClick={() => setView({ ...view, cur: 'native' })} title="Her kalem kendi para biriminde; para birimi bazında ayrı toplamlar (karıştırılmaz)">
+            Planlanan para biriminden göster
+          </Btn>
+        </span>
+        <span className="muted" style={{ marginLeft: 12 }}>Bütçe onayı:</span>
+        <span className="seg" role="group" aria-label="Bütçe onayı süzgeci">
+          {(['all', 'approved', 'unapproved'] as const).map((a) => (
+            <Btn key={a} active={view.appr === a} onClick={() => setView({ ...view, appr: a })}>
+              {APPR_LABEL[a]}
+            </Btn>
+          ))}
+        </span>
+        <Btn
+          onClick={() => {
+            downloadBlob(exportCostSummary(project, view), `${safeFileName(project.name)}-maliyet-ozeti.xlsx`, XLSX_MIME);
+            notify('Seçili görünüm Excel\'e aktarıldı.');
+          }}
+        >
+          ⬇ Bu görünümü Excel'e aktar
+        </Btn>
+      </div>
+      <p className="muted cost-fx-note" data-testid="fx-note">
+        {note}
+      </p>
+
+      <div className="kpis">
+        <div className="kpi">
+          <div className="l">Toplam plan {native ? '' : `(${tables[0]?.currency ?? 'TRY'})`}</div>
+          <div className="v">{tables.map((t) => <div key={t.currency} data-cur={t.currency}>{fmt(t.total.planned)}{native ? ` ${t.currency}` : ''}</div>)}</div>
+        </div>
+        <div className="kpi">
+          <div className="l">İşçilik</div>
+          <div className="v">{tables.map((t) => <div key={t.currency}>{fmt(t.total.labor)}{native ? ` ${t.currency}` : ''}</div>)}</div>
+        </div>
+        <div className="kpi">
+          <div className="l">Masraf</div>
+          <div className="v">{tables.map((t) => <div key={t.currency}>{fmt(t.total.expense)}{native ? ` ${t.currency}` : ''}</div>)}</div>
+        </div>
+        <div className="kpi">
+          <div className="l">Aylara dağıtılan</div>
+          <div className="v">{tables.map((t) => <div key={t.currency}>{fmt(t.total.monthly)}{native ? ` ${t.currency}` : ''}</div>)}</div>
+          {tables.map((t) => {
+            const d = t.total.monthly - t.total.planned;
+            return Math.abs(d) > 0.01 ? <div key={t.currency} className="warn">Plandan {fmt(Math.abs(d))} {native ? t.currency + ' ' : ''}{d > 0 ? 'fazla' : 'eksik'}</div> : null;
+          })}
+        </div>
+      </div>
+      {!tables.length || tables.every((t) => t.total.planned === 0 && t.total.monthly === 0) ? <p className="muted">Seçili görünümde (“{APPR_LABEL[view.appr]}”) tutar yok. Birim ücretler girilmediyse işçilik maliyeti 0 görünür.</p> : null}
 
       <h3>Para birimi ve kurlar</h3>
       <div className="row-gap">
@@ -83,69 +147,44 @@ export function CostView() {
 
       <FxPanel currencies={others} />
 
-      <div className="kpis">
-        <div className="kpi">
-          <div className="l">Toplam plan ({base})</div>
-          <div className="v">{fmt(rootTot.planned)}</div>
-        </div>
-        <div className="kpi">
-          <div className="l">İşçilik</div>
-          <div className="v">{fmt(rootTot.plannedLabor)}</div>
-        </div>
-        <div className="kpi">
-          <div className="l">Masraf</div>
-          <div className="v">{fmt(rootTot.plannedExpense)}</div>
-        </div>
-        <div className="kpi">
-          <div className="l">Aylara dağıtılan</div>
-          <div className="v">{fmt(rootTot.monthly)}</div>
-          {Math.abs(diff) > 0.01 && <div className="warn">Plandan {fmt(Math.abs(diff))} {diff > 0 ? 'fazla' : 'eksik'}</div>}
-        </div>
-        <div className="kpi">
-          <div className="l">Para birimi bazında plan</div>
-          {Object.entries(byCur.planned).map(([c, v]) => (
-            <div key={c} className="num">
-              {fmt(v)} {c}
-            </div>
-          ))}
-        </div>
-      </div>
-
       <ApprovalSummary />
 
-      <h3>WBS bazında roll-up ({base})</h3>
-      <table className="grid">
-        <thead>
-          <tr>
-            <th>WBS</th>
-            <th>Tanım</th>
-            <th className="num">İşçilik</th>
-            <th className="num">Masraf</th>
-            <th className="num">Toplam plan</th>
-            <th className="num">Aylara dağıtılan</th>
-            <th className="num">Fark</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => {
-            const t = nodeTotals(project, cost, r.node.id);
-            const d = t.monthly - t.planned;
-            return (
-              <tr key={r.node.id} className={r.depth === 0 ? 'wbs-row' : ''}>
-                <td style={{ paddingLeft: 6 + r.depth * 14 }}>{r.node.kind === 'wbs' ? r.node.code : ''}</td>
-                <td>{r.node.name}</td>
-                <td className="num">{fmtZ(t.plannedLabor)}</td>
-                <td className="num">{fmtZ(t.plannedExpense)}</td>
-                <td className="num">
-                  <b>{fmtZ(t.planned)}</b>
-                </td>
-                <td className="num">{fmtZ(t.monthly)}</td>
-                <td className={`num ${Math.abs(d) > 0.01 ? 'warn' : ''}`}>{Math.abs(d) > 0.01 ? fmt(d) : ''}</td>
+      {tables.map((t) => (
+        <div key={t.currency}>
+          <h3>WBS bazında roll-up ({t.currency}{view.appr === 'all' ? '' : ' · ' + APPR_LABEL[view.appr]})</h3>
+          <table className="grid" data-cur={t.currency}>
+            <thead>
+              <tr>
+                <th>WBS</th>
+                <th>Tanım</th>
+                <th className="num">İşçilik</th>
+                <th className="num">Masraf</th>
+                <th className="num">Toplam plan</th>
+                <th className="num">Aylara dağıtılan</th>
+                <th className="num">Fark</th>
               </tr>
-            );
-          })}
-        </tbody>
-      </table>
+            </thead>
+            <tbody>
+              {t.rows.map((r) => {
+                const d = r.monthly - r.planned;
+                return (
+                  <tr key={r.id} className={r.depth === 0 ? 'wbs-row' : ''}>
+                    <td style={{ paddingLeft: 6 + r.depth * 14 }}>{r.code}</td>
+                    <td>{r.name}</td>
+                    <td className="num">{fmtZ(r.labor)}</td>
+                    <td className="num">{fmtZ(r.expense)}</td>
+                    <td className="num">
+                      <b>{fmtZ(r.planned)}</b>
+                    </td>
+                    <td className="num">{fmtZ(r.monthly)}</td>
+                    <td className={`num ${Math.abs(d) > 0.01 ? 'warn' : ''}`}>{Math.abs(d) > 0.01 ? fmt(d) : ''}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ))}
 
       <h3>Planlanan vs Gerçekleşen — işçilik ({base})</h3>
       {actuals.totalHours === 0 ? (
@@ -251,92 +290,81 @@ export function CostView() {
         </>
       )}
 
-      <h3>Aylık maliyet ({base})</h3>
-      <div className="chart">
-        {months.map((m, i) => (
-          <div key={m} className="bar-col" title={`${monthLabel(m)}: işçilik ${fmt(monthLabor[i])}, masraf ${fmt(monthExp[i])}`}>
-            <div className="bar-stack">
-              <div style={{ height: `${(monthExp[i] / maxMonth) * 100}%`, background: 'var(--expense)' }} />
-              <div style={{ height: `${(monthLabor[i] / maxMonth) * 100}%`, background: 'var(--labor)' }} />
+      {tables.map((t) => {
+        const maxMonth = Math.max(1, ...t.total.months);
+        return (
+          <div key={t.currency} data-cur={t.currency}>
+            <h3>Aylık maliyet ({t.currency}{view.appr === 'all' ? '' : ' · ' + APPR_LABEL[view.appr]})</h3>
+            <div className="chart">
+              {months.map((m, i) => (
+                <div key={m} className="bar-col" title={`${monthLabel(m)}: işçilik ${fmt(t.laborMonths[i])}, masraf ${fmt(t.expenseMonths[i])} ${t.currency}`}>
+                  <div className="bar-stack">
+                    <div style={{ height: `${(t.expenseMonths[i] / maxMonth) * 100}%`, background: 'var(--expense)' }} />
+                    <div style={{ height: `${(t.laborMonths[i] / maxMonth) * 100}%`, background: 'var(--labor)' }} />
+                  </div>
+                  <div className="bar-lbl">{monthLabel(m).replace(' ', '\n')}</div>
+                </div>
+              ))}
             </div>
-            <div className="bar-lbl">{monthLabel(m).replace(' ', '\n')}</div>
+            <p className="muted">
+              <span className="legend" style={{ background: 'var(--labor)' }} /> İşçilik <span className="legend" style={{ background: 'var(--expense)', marginLeft: 12 }} /> Masraf
+            </p>
+            <div className="load-wrap">
+              <table className="grid">
+                <thead>
+                  <tr>
+                    <th className="sticky" style={{ minWidth: 260 }}>
+                      WBS
+                    </th>
+                    {months.map((m) => (
+                      <th key={m} className="num">
+                        {monthLabel(m)}
+                      </th>
+                    ))}
+                    <th className="num">Toplam</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {t.rows.map((r) => (
+                    <tr key={r.id} className={r.depth === 0 ? 'wbs-row' : ''}>
+                      <td className="sticky" style={{ paddingLeft: 6 + r.depth * 14 }}>
+                        {r.code ? `${r.code} ` : ''}
+                        {r.name}
+                      </td>
+                      {r.months.map((v, i) => (
+                        <td key={i} className="num">
+                          {fmtZ(v)}
+                        </td>
+                      ))}
+                      <td className="num">
+                        <b>{fmtZ(r.months.reduce((a, b) => a + b, 0))}</b>
+                      </td>
+                    </tr>
+                  ))}
+                  <tr className="sum-row">
+                    <td className="sticky">İşçilik</td>
+                    {t.laborMonths.map((v, i) => (
+                      <td key={i} className="num">
+                        {fmtZ(v)}
+                      </td>
+                    ))}
+                    <td className="num">{fmtZ(t.laborMonths.reduce((a, b) => a + b, 0))}</td>
+                  </tr>
+                  <tr className="sum-row">
+                    <td className="sticky">Masraf</td>
+                    {t.expenseMonths.map((v, i) => (
+                      <td key={i} className="num">
+                        {fmtZ(v)}
+                      </td>
+                    ))}
+                    <td className="num">{fmtZ(t.expenseMonths.reduce((a, b) => a + b, 0))}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
           </div>
-        ))}
-      </div>
-      <p className="muted">
-        <span className="legend" style={{ background: 'var(--labor)' }} /> İşçilik <span className="legend" style={{ background: 'var(--expense)', marginLeft: 12 }} /> Masraf
-      </p>
-      <div className="load-wrap">
-        <table className="grid">
-          <thead>
-            <tr>
-              <th className="sticky" style={{ minWidth: 260 }}>
-                WBS
-              </th>
-              {months.map((m) => (
-                <th key={m} className="num">
-                  {monthLabel(m)}
-                </th>
-              ))}
-              <th className="num">Toplam</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => {
-              const nc = cost.nodes.get(r.node.id);
-              const vals = months.map((m) => (nc ? bucketMonthlyBase(project, nc.labor, m) + bucketMonthlyBase(project, nc.expense, m) : 0));
-              const tot = vals.reduce((a, b) => a + b, 0);
-              return (
-                <tr key={r.node.id} className={r.depth === 0 ? 'wbs-row' : ''}>
-                  <td className="sticky" style={{ paddingLeft: 6 + r.depth * 14 }}>
-                    {r.node.kind === 'wbs' ? `${r.node.code} ` : ''}
-                    {r.node.name}
-                  </td>
-                  {vals.map((v, i) => (
-                    <td key={i} className="num">
-                      {fmtZ(v)}
-                    </td>
-                  ))}
-                  <td className="num">
-                    <b>{fmtZ(tot)}</b>
-                  </td>
-                </tr>
-              );
-            })}
-            <tr className="sum-row">
-              <td className="sticky">İşçilik</td>
-              {monthLabor.map((v, i) => (
-                <td key={i} className="num">
-                  {fmtZ(v)}
-                </td>
-              ))}
-              <td className="num">{fmtZ(monthLabor.reduce((a, b) => a + b, 0))}</td>
-            </tr>
-            <tr className="sum-row">
-              <td className="sticky">Masraf</td>
-              {monthExp.map((v, i) => (
-                <td key={i} className="num">
-                  {fmtZ(v)}
-                </td>
-              ))}
-              <td className="num">{fmtZ(monthExp.reduce((a, b) => a + b, 0))}</td>
-            </tr>
-            {Object.keys(byCur.monthly)
-              .sort()
-              .map((c) => (
-                <tr key={c} className="sum-row cur-row">
-                  <td className="sticky">Para birimi bazında: {c}</td>
-                  {months.map((m) => (
-                    <td key={m} className="num">
-                      {fmtZ(monthTotalsByCurrency(cost, root.id, m)[c])}
-                    </td>
-                  ))}
-                  <td className="num">{fmtZ(byCur.monthly[c])}</td>
-                </tr>
-              ))}
-          </tbody>
-        </table>
-      </div>
+        );
+      })}
     </div>
   );
 }

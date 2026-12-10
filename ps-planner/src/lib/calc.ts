@@ -207,6 +207,22 @@ export function computeCosts(p: Project): CostResult {
   return { schedule, lines, nodes, months };
 }
 
+/** Yalnız `keep` koşulunu sağlayan satırlarla düğüm toplamlarını yeniden kurar (satır → sahip task/WBS). */
+export function filterCostLines(p: Project, cost: CostResult, keep: (lc: LineCalc) => boolean): CostResult {
+  const nodes = new Map<string, NodeCost>();
+  const lines = new Map<string, LineCalc>();
+  for (const lc of cost.lines.values()) {
+    if (!keep(lc)) continue;
+    lines.set(lc.id, lc);
+    for (const id of [lc.ownerId, ...ancestorIds(p, lc.ownerId)]) {
+      let n = nodes.get(id);
+      if (!n) nodes.set(id, (n = { labor: emptyBucket(), expense: emptyBucket() }));
+      addToBucket(n[lc.kind], lc.currency, lc.planned, lc.monthly);
+    }
+  }
+  return { ...cost, lines, nodes };
+}
+
 /** Tutarı ana para birimine çevirir; `ym` verilirse o ayın kuru (aylık kur tablosu varsa), yoksa sabit kur kullanılır. */
 export function toBase(p: Project, cur: Currency, amount: number, ym?: YearMonth): number {
   if (cur === p.baseCurrency) return amount;

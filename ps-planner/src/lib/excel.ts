@@ -23,6 +23,7 @@ import {
   firstOfMonth,
   isoToExcelSerial,
   lastOfMonth,
+  monthLabel,
   monthsBetween,
   normalizeStart,
   workdaysBetween,
@@ -30,6 +31,7 @@ import {
   ymOf,
 } from './dates';
 import { computeCosts, evenSplit, expenseLinePlanned, laborLinePlanned } from './calc';
+import { APPR_LABEL, buildCostTables, costTableToRows, fxNote, type CostViewPref } from './costView';
 import { MS_STATUS_LABEL, computeRevenue, milestonesOf, monthDate } from './revenue';
 import { applyDependencies, computeSchedule, lineSpanKey } from './schedule';
 import { childIndex, renumber, uid } from './tree';
@@ -348,6 +350,25 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
 
 export function exportToXlsx(p: Project): Uint8Array {
   const out = XLSX.write(exportToWorkbook(p), { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
+  return new Uint8Array(out);
+}
+
+/** Maliyet özeti ekranındaki seçili görünümü (TRY / planlanan PB, onay süzgeci) tek dosyada dışa aktarır. */
+export function exportCostSummary(p: Project, view: CostViewPref): Uint8Array {
+  const cost = computeCosts(p);
+  const wb = XLSX.utils.book_new();
+  const info: Cell[][] = [
+    ['Proje', p.name],
+    ['Para birimi görünümü', view.cur === 'try' ? 'TRY (aylık kur tahminiyle çevrilmiş)' : 'Planlanan para biriminde (çevrim yok)'],
+    ['Bütçe onayı', APPR_LABEL[view.appr]],
+    ['Kur notu', fxNote(p, cost, view)],
+  ];
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(info, [24, 90]), 'Görünüm');
+  for (const t of buildCostTables(p, cost, view)) {
+    const rows = costTableToRows(t, cost.months, monthLabel) as Cell[][];
+    XLSX.utils.book_append_sheet(wb, sheetFromRows(rows, [14, 32, 6, 14, 14, 14, 16, ...cost.months.map(() => 12)]), `Maliyet ${t.currency}`);
+  }
+  const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer;
   return new Uint8Array(out);
 }
 

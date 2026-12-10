@@ -21,7 +21,7 @@ SAP PS tarzı proje planlama aracı: **WBS ağacı + Gantt**, task'lara **kaynak
 | **Timesheet** | Personelin planlandığı WBS+task'lara **günlük saat girişi**; aylık kilit, yönetici özeti, SAP CATS'e uygun Excel (aşağıya bakın). |
 | **Aylara dağıtım** | Her kalem için: task süresine göre, seçilen aralığa **eşit** veya **elle** aylık tutar girişi. |
 | **Gelirler** | **Milestone (ödeme) gelirleri**: WBS/task altına ad, tarih, tutar, para birimi, durum (Planlı / Fatura kesildi / Tahsil edildi) ve sözleşme tutarına % ile girilir; WBS × ay gelir özet tablosu, gelir–maliyet karşılaştırması (aylık ve kümülatif gelir, maliyet, kâr/marj, nakit akışı) ve grafik (aşağıya bakın). |
-| **Maliyet özeti** | TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
+| **Maliyet özeti** | **Görünüm** seçimi (TRY göster / planlanan para biriminden göster; Tümü / Yalnız onaylı / Yalnız onaysız), TRY/USD/EUR kurları, WBS bazında roll-up, işçilik–masraf kırılımı, aylık maliyet grafiği ve tablosu, plan–dağıtım farkı. |
 | **PS tablosu** | Excel düzeninde **tam düzenlenebilir** tablo (aşağıya bakın). |
 | **Dosya / Excel** | Excel'e aktar / Excel'den içe aktar, **proje JSON** kaydet/aç, boş proje, örnek projeyi yükle, proje ayarları (**Proje başlangıcı**: tarihi değiştirince tüm task tarihleri, aylık dağılımlar, timesheet kayıtları ve kilitleri, tatiller aynı farkla kayar; süreler, bağımlılıklar/gecikmeler ve tutarlar aynen kalır; Geri al ile dönülebilir). |
 
@@ -143,6 +143,12 @@ Plan tablosunda **WBS / Task, Tip, Başlangıç, Süre, Bitiş, %, Öncül, Kod 
 - **Excel:** Taks Tipi = Milestone satırları (tutar, para birimi ve tutarın bulunduğu ay sütunu) içe aktarılır; tarih ay sütunundan türetilir (ayın ilk iş günü). Dışa aktarımda aynı satırlar yazılır; ayrıca Gelirler (tam tarih, durum) sayfası ve Ayarlarda Sözleşme tutarı bulunur, böylece gidiş-dönüş tam olur. Yeni örnek dosyadaki gibi 14. sütundan sonra bir **Toplam** sütunu (O) da yazılır; eski düzendeki (ay sütunları hemen sonra başlayan) dosyalar da açılır. Proje başlangıcı kaydırılınca milestone tarihleri de aynı farkla kayar.
 
 ## Kur tahmini ve aylık kurlar
+
+**Maliyet özeti → Görünüm** (sayfanın üstünde; seçim projeye göre hatırlanır):
+
+- **Para birimi:** *TRY göster* — her ayın tutarı o ayın kur tahminiyle TRY'ye çevrilip toplanır (kullanılan kur sayfada not olarak yazılır; ana para birimi TRY değilse kurlar TRY'ye göre yeniden ifade edilir). *Planlanan para biriminden göster* — hiçbir çevrim yapılmaz; her para birimi için ayrı KPI, WBS roll-up ve aylık tablo gösterilir (para birimleri asla toplanmaz).
+- **Bütçe onayı:** *Tümü / Yalnız onaylı / Yalnız onaysız (turuncu)* — KPI'lar, WBS roll-up, aylık grafik ve tablo seçime göre süzülür; onaylı + onaysız = tümü.
+- **⬇ Bu görünümü Excel'e aktar:** seçili görünümü (her para birimi için ayrı "Maliyet …" sayfası ve "Görünüm" bilgi sayfası) ayrı bir .xlsx olarak indirir. Tam proje dışa aktarımı **Dosya / Excel** sekmesindedir.
 
 **Maliyet özeti** sekmesindeki "Kur tahmini ve aylık kurlar" bölümü, tek sabit kur yerine **her proje ayı için ayrı kur** kullanmanızı sağlar. Maliyet özeti, Gelirler, kâr/nakit akışı ve Timesheet gerçekleşen maliyeti dahil tüm TRY çevirmeleri **ilgili ayın kuruyla** yapılır.
 

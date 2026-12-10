@@ -1,0 +1,118 @@
+import type { Currency, Project, YearMonth } from '../types';
+import { bucketMonthlyBase, filterCostLines, nodeTotals, type Bucket, type CostResult } from './calc';
+import { isUnapprovedTask } from './approval';
+import { fxSummary, rebaseFx } from './fx';
+import { flatten, rootNode } from './tree';
+
+/** Maliyet özeti görünümü: para birimi (TRY'ye çevir / planlanan para biriminde) ve bütçe onayı süzgeci. */
+export type CurView = 'try' | 'native';
+export type ApprView = 'all' | 'approved' | 'unapproved';
+export interface CostViewPref {
+  cur: CurView;
+  appr: ApprView;
+}
+export const DEFAULT_COST_VIEW: CostViewPref = { cur: 'try', appr: 'all' };
+export const APPR_LABEL: Record<ApprView, string> = { all: 'Tümü', approved: 'Yalnız onaylı', unapproved: 'Yalnız onaysız (turuncu)' };
+
+/** Onay süzgecine göre maliyet sonucu; satırın sahibi task ise onay durumu task'ınkidir (WBS'e bağlı masraflar onaylı sayılır). */
+export function costByApproval(p: Project, cost: CostResult, appr: ApprView): CostResult {
+  if (appr === 'all') return cost;
+  const un = new Set(p.nodes.filter((n) => isUnapprovedTask(n)).map((n) => n.id));
+  return filterCostLines(p, cost, (lc) => un.has(lc.ownerId) === (appr === 'unapproved'));
+}
+
+/** "TRY göster": ana para birimi TRY değilse kurlar TRY'ye göre yeniden ifade edilir (aylık kur tablosu korunur). */
+export function tryProject(p: Project, months: YearMonth[]): Project {
+  return p.baseCurrency === 'TRY' ? p : rebaseFx(p, 'TRY', months);
+}
+
+export interface CostRow {
+  id: string;
+  code: string;
+  name: string;
+  depth: number;
+  labor: number;
+  expense: number;
+  planned: number;
+  monthly: number;
+  months: number[];
+}
+export interface CostTable {
+  currency: Currency;
+  rows: CostRow[];
+  total: CostRow;
+  laborMonths: number[];
+  expenseMonths: number[];
+}
+
+const EMPTY: Bucket = { planned: {}, monthly: {} };
+const sumArr = (a: number[]) => a.reduce((x, y) => x + y, 0);
+
+/** Görünüme göre tablo(lar): TRY görünümünde tek tablo (aylık kurla çevrilmiş), planlanan PB görünümünde para birimi başına bir tablo. */
+export function buildCostTables(p: Project, cost: CostResult, view: CostViewPref): CostTable[] {
+  const fc = costByApproval(p, cost, view.appr);
+  const months = cost.months;
+  const root = rootNode(p);
+  if (!root) return [];
+  const wbs = flatten(p, true).filter((r) => r.node.kind === 'wbs');
+  const pv = view.cur === 'try' ? tryProject(p, months) : p;
+  const currencies: Currency[] = view.cur === 'try' ? [pv.baseCurrency] : [...new Set([...fc.lines.values()].map((l) => l.currency))].sort();
+
+  const mk = (cur: Currency): CostTable => {
+    const native = view.cur === 'native';
+    const bm = (b: Bucket, m: YearMonth) => (native ? (b.monthly[cur]?.[m] ?? 0) : bucketMonthlyBase(pv, b, m));
+    const row = (id: string, code: string, name: string, depth: number): CostRow => {
+      const n = fc.nodes.get(id);
+      const lab = n?.labor ?? EMPTY;
+      const exp = n?.expense ?? EMPTY;
+      const lm = months.map((m) => bm(lab, m));
+      const em = months.map((m) => bm(exp, m));
+      let labor: number;
+      let expense: number;
+      let monthly: number;
+      if (native) {
+        labor = lab.planned[cur] ?? 0;
+        expense = exp.planned[cur] ?? 0;
+        monthly = Object.values(lab.monthly[cur] ?? {}).reduce((a, b) => a + b, 0) + Object.values(exp.monthly[cur] ?? {}).reduce((a, b) => a + b, 0);
+      } else {
+        const t = nodeTotals(pv, fc, id);
+        labor = t.plannedLabor;
+        expense = t.plannedExpense;
+        monthly = t.monthly;
+      }
+      return { id, code, name, depth, labor, expense, planned: labor + expense, monthly, months: months.map((_, i) => lm[i] + em[i]) };
+    };
+    const total = row(root.id, '', 'Toplam', 0);
+    const rn = fc.nodes.get(root.id);
+    return {
+      currency: cur,
+      rows: wbs.map((r) => row(r.node.id, r.node.kind === 'wbs' ? r.node.code : '', r.node.name, r.depth)),
+      total,
+      laborMonths: months.map((m) => bm(rn?.labor ?? EMPTY, m)),
+      expenseMonths: months.map((m) => bm(rn?.expense ?? EMPTY, m)),
+    };
+  };
+  return currencies.map(mk);
+}
+
+/** Hangi kurun kullanıldığını anlatan kısa not. */
+export function fxNote(p: Project, cost: CostResult, view: CostViewPref): string {
+  if (view.cur === 'native') return 'Her kalem planlandığı para biriminde gösterilir; farklı para birimleri toplanmaz, kur kullanılmaz.';
+  const months = cost.months;
+  const pv = tryProject(p, months);
+  const used = [...new Set([...cost.lines.values()].map((l) => l.currency))].filter((c) => c !== 'TRY').sort();
+  if (!used.length) return 'Tüm kalemler zaten TRY; kur uygulanmadı.';
+  const hasTable = used.some((c) => pv.fxMonthly?.[c] && Object.keys(pv.fxMonthly[c]).length);
+  return `${hasTable ? 'Her ayın tutarı o ayın kur tahminiyle TRY\'ye çevrilir' : 'Sabit kurla TRY\'ye çevrilir'} — ${used.map((c) => fxSummary(pv, c, months)).join(' · ')}.`;
+}
+
+export function costTableToRows(t: CostTable, months: YearMonth[], monthName: (m: YearMonth) => string): (string | number)[][] {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const out: (string | number)[][] = [['WBS', 'Tanım', 'PB', 'İşçilik', 'Masraf', 'Toplam plan', 'Aylara dağıtılan', ...months.map(monthName)]];
+  const line = (r: CostRow) => [r.code, r.name, t.currency, r2(r.labor), r2(r.expense), r2(r.planned), r2(r.monthly), ...r.months.map(r2)];
+  for (const r of t.rows) out.push(line(r));
+  out.push(['', 'İşçilik (aylık)', t.currency, '', '', '', r2(sumArr(t.laborMonths)), ...t.laborMonths.map(r2)]);
+  out.push(['', 'Masraf (aylık)', t.currency, '', '', '', r2(sumArr(t.expenseMonths)), ...t.expenseMonths.map(r2)]);
+  out.push(line({ ...t.total, name: 'GENEL TOPLAM' }));
+  return out;
+}
