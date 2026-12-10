@@ -141,7 +141,14 @@ export function addTask(
 }
 
 export function updateNode(p: Project, id: string, patch: Partial<PlanNode>): Project {
-  return { ...p, nodes: p.nodes.map((n) => (n.id === id ? ({ ...n, ...patch } as PlanNode) : n)) };
+  const old = p.nodes.find((n) => n.id === id);
+  let expenseLines = p.expenseLines;
+  // Masraf task'ının tek ve aynı adlı masraf satırı task'la birlikte yeniden adlandırılır (birleşik görünüm bozulmasın)
+  if (old && old.kind === 'task' && patch.name !== undefined && patch.name !== old.name) {
+    const own = expenseLines.filter((l) => l.ownerId === id);
+    if (old.taskType === 'expense' && own.length === 1 && own[0].name === old.name) expenseLines = expenseLines.map((l) => (l.id === own[0].id ? { ...l, name: patch.name! } : l));
+  }
+  return { ...p, expenseLines, nodes: p.nodes.map((n) => (n.id === id ? ({ ...n, ...patch } as PlanNode) : n)) };
 }
 
 export function deleteNode(p: Project, id: string): Project {

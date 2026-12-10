@@ -1,5 +1,6 @@
 import type { ExpenseLine, LaborLine, Milestone, PlanNode, Project } from '../types';
 import { childIndex } from './tree';
+import { mergedExpenseLines } from './lines';
 
 export type PlanRow =
   | { type: 'node'; key: string; node: PlanNode; depth: number }
@@ -10,12 +11,13 @@ export type PlanRow =
 export type NodeRow = Extract<PlanRow, { type: 'node' }>;
 
 /** Plan tablosu satırları: WBS/task ağacı; istenirse her düğümün altında işçilik ve masraf satırları. */
-export function planRows(p: Project, showLines: boolean, expandAll = false): PlanRow[] {
+export function planRows(p: Project, showLines: boolean, expandAll = false, hideMerged = true): PlanRow[] {
   const idx = childIndex(p);
+  const merged = hideMerged ? mergedExpenseLines(p) : new Map<string, ExpenseLine>();
   const labor = new Map<string, LaborLine[]>();
   const expense = new Map<string, ExpenseLine[]>();
   for (const l of p.laborLines) (labor.get(l.ownerId) ?? labor.set(l.ownerId, []).get(l.ownerId)!).push(l);
-  for (const l of p.expenseLines) (expense.get(l.ownerId) ?? expense.set(l.ownerId, []).get(l.ownerId)!).push(l);
+  for (const l of p.expenseLines) if (merged.get(l.ownerId)?.id !== l.id) (expense.get(l.ownerId) ?? expense.set(l.ownerId, []).get(l.ownerId)!).push(l);
   const ms = new Map<string, Milestone[]>();
   for (const m of p.milestones ?? []) (ms.get(m.ownerId) ?? ms.set(m.ownerId, []).get(m.ownerId)!).push(m);
   const out: PlanRow[] = [];

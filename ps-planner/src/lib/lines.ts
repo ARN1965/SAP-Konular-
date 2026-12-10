@@ -32,6 +32,22 @@ export function addExpenseLine(p: Project, ownerId: string): { project: Project;
   return { project: expandChain({ ...p, expenseLines: [...p.expenseLines, line] }, ownerId), id: line.id };
 }
 
+/**
+ * Masraf task'ının tek ve task ile aynı adlı (ya da adsız) masraf satırı Plan tablosunda ayrı satır olarak gösterilmez;
+ * değerleri task satırında görünür/düzenlenir. İkinci bir kalem eklenince ya da satır adı değişince alt satırlar görünür.
+ */
+export function mergedExpenseLines(p: Project): Map<string, ExpenseLine> {
+  const out = new Map<string, ExpenseLine>();
+  const byOwner = new Map<string, ExpenseLine[]>();
+  for (const l of p.expenseLines) (byOwner.get(l.ownerId) ?? byOwner.set(l.ownerId, []).get(l.ownerId)!).push(l);
+  for (const n of p.nodes) {
+    if (n.kind !== 'task' || n.taskType !== 'expense') continue;
+    const ls = byOwner.get(n.id);
+    if (ls?.length === 1 && (ls[0].name === '' || ls[0].name === n.name) && !p.laborLines.some((x) => x.ownerId === n.id)) out.set(n.id, ls[0]);
+  }
+  return out;
+}
+
 /** Masraf task'ına doğrudan masraf girişi: task'ın henüz masraf satırı yoksa ilk satır oluşturulur ve `patch` uygulanır. */
 export function addTaskExpenseLine(p: Project, taskId: string, patch: Partial<ExpenseLine>): { project: Project; id: string } {
   const existing = p.expenseLines.find((l) => l.ownerId === taskId);

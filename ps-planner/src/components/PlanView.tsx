@@ -19,7 +19,7 @@ import {
   updateNode,
 } from '../lib/tree';
 import { endDate, workdaysBetween, normalizeStart } from '../lib/dates';
-import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, moveLine, moveLineTo, type LineKind } from '../lib/lines';
+import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, mergedExpenseLines, moveLine, moveLineTo, type LineKind } from '../lib/lines';
 import { nodeRows, planRows, type PlanRow } from '../lib/planRows';
 import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { approvalCounts, approvalState, setBudgetApproved } from '../lib/approval';
@@ -124,10 +124,11 @@ export function PlanView() {
   const [dragId, setDragId] = useState<string | null>(null);
   const [dragLine, setDragLine] = useState<{ kind: LineKind; id: string } | null>(null);
   const [drop, setDrop] = useState<{ id: string; pos: DropPos } | null>(null);
-  const rows = useMemo(
-    () => (filtering ? filterRows(project, cost, planRows(project, true, true), filter) : planRows(project, showLines)),
-    [project, cost, showLines, filter, filtering],
-  );
+  const rows = useMemo(() => {
+    if (!filtering) return planRows(project, showLines);
+    const hidden = new Set([...mergedExpenseLines(project).values()].map((l) => l.id));
+    return filterRows(project, cost, planRows(project, true, true, false), filter).filter((r) => !(r.type === 'expense' && hidden.has(r.line.id)));
+  }, [project, cost, showLines, filter, filtering]);
   const range = useMemo(() => computeRange(rows, cost.schedule, zoom), [rows, cost.schedule, zoom]);
   const fitZoom = () => {
     const span = computeRange(rows, cost.schedule, 'week').days;

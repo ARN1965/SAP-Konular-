@@ -45,7 +45,8 @@ export function validateProject(x: unknown): Project {
     laborTypes: p.laborTypes ?? [],
     expenseTypes: p.expenseTypes ?? [],
     dependencies: (p.dependencies ?? []).map((d) => ({ ...d, type: d.type ?? 'FS', lag: d.lag ?? 0 })),
-    fx: { [p.baseCurrency]: 1, ...(p.fx ?? {}) },
+    // Kuru tanımsız TRY projelerinde (ör. MS Project'ten gelenler) USD/EUR 1'e düşmesin: örnek proje varsayımları
+    fx: { ...(p.baseCurrency === 'TRY' ? { USD: 51, EUR: 38 } : {}), [p.baseCurrency]: 1, ...(p.fx ?? {}) },
     fxMonthly: normalizeFxMonthly(p.fxMonthly),
     autoSchedule: p.autoSchedule ?? true,
     calendar: p.calendar ?? 'work5',

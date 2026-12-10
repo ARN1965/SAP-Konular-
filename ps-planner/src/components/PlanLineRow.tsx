@@ -6,7 +6,7 @@ import { effectiveRate, nodeTotals } from '../lib/calc';
 import type { ColWidths } from './planCols';
 import { formatDateTR, workdaysBetween } from '../lib/dates';
 import { lineSpanKey } from '../lib/schedule';
-import { addTaskExpenseLine, ensureExpenseType, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
+import { addTaskExpenseLine, deleteLine, ensureExpenseType, mergedExpenseLines, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
 import { METHODS, METHOD_LABEL, type DistMethod } from '../lib/expenses';
 import { useStore } from '../store';
 import { DistCell } from './shared';
@@ -75,6 +75,10 @@ export function NodeAmountCells({ nodeId, cols }: { nodeId: string; cols: ColWid
   const node = project.nodes.find((n) => n.id === nodeId);
   // Masraf task'ının henüz masraf satırı yoksa değerler doğrudan bu satırda girilir; ilk giriş masraf satırını oluşturur
   const draft = node?.kind === 'task' && node.taskType === 'expense' && !project.expenseLines.some((l) => l.ownerId === nodeId);
+  const merged = mergedExpenseLines(project).get(nodeId);
+  if (merged) {
+    return <ExpenseFieldCells line={merged} cols={cols} deleteTitle="Masraf bilgisini temizle (task kalır)" onDelete={() => update((p) => deleteLine(p, 'expense', merged.id))} />;
+  }
   if (draft) {
     const first = (patch: Partial<ExpenseLine>, after?: (p: Project, id: string) => Project) =>
       update((p) => {
@@ -269,7 +273,17 @@ export function ExpenseCells({ line, depth, grab, onDelete, cols }: Common & { l
       </div>
       <SpanCells ownerId={line.ownerId} line={line} kind="expense" cols={cols} outside={lc?.outside} />
       <EmptyPlanCells cols={cols} />
-      <C w={cols.code} cls="c-code" title="Masraf çeşidi kodu (listeden seçin ya da yeni kod yazın)">
+      <ExpenseFieldCells line={line} cols={cols} onDelete={onDelete} />
+    </>
+  );
+}
+
+/** Masraf satırının Kod/Tür … Dağıtım hücreleri; masraf task'ının birleşik (tek satır) görünümünde de kullanılır. */
+function ExpenseFieldCells({ line, cols, onDelete, deleteTitle = 'Satırı sil' }: { line: ExpenseLine; cols: ColWidths; onDelete: () => void; deleteTitle?: string }) {
+  const { cost, update } = useStore();
+  const lc = cost.lines.get(line.id);
+  return (
+    <>      <C w={cols.code} cls="c-code" title="Masraf çeşidi kodu (listeden seçin ya da yeni kod yazın)">
         <TextCell
           value={line.expenseCode}
           list="exp-codes"
@@ -303,7 +317,7 @@ export function ExpenseCells({ line, depth, grab, onDelete, cols }: Common & { l
         <DistCell line={line} kind="expense" title={`Aylara dağıtım — ${line.name}`} />
       </C>
       <C w={cols.act} cls="c-act">
-        <Btn kind="ghost" title="Satırı sil" onClick={onDelete}>
+        <Btn kind="ghost" title={deleteTitle} onClick={onDelete}>
           🗑
         </Btn>
       </C>

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { exportToXlsx, importFromXlsx } from '../src/lib/excel';
 import { computeCosts, nodeTotals } from '../src/lib/calc';
-import { addExpenseLine, addLaborLine, addTaskExpenseLine, canMoveLine, deleteLine, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine } from '../src/lib/lines';
+import { addExpenseLine, addLaborLine, addTaskExpenseLine, canMoveLine, deleteLine, mergedExpenseLines, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine } from '../src/lib/lines';
 import { planRows } from '../src/lib/planRows';
 import { rootNode, updateNode } from '../src/lib/tree';
 import type { Project, TaskNode } from '../src/types';
@@ -44,6 +44,22 @@ describe('Plan tablosunda manuel alt satırlar', () => {
     const c = computeCosts(b.project);
     expect(c.lines.get(a.id)!.planned).toBe(1500);
     expect(Object.values(c.lines.get(a.id)!.monthly).reduce((x, y) => x + y, 0)).toBeCloseTo(1500, 6);
+  });
+
+  it('masraf task\u0027ının tek ve aynı adlı satırı birleşik görünür, ikinci kalem ya da ad farkı ayırır; yeniden adlandırma senkron', () => {
+    const p0 = base();
+    const t = { ...firstTask(p0), taskType: 'expense' as const, name: 'CRM Lisans' };
+    const p1 = { ...p0, nodes: p0.nodes.map((n) => (n.id === t.id ? t : n)), laborLines: p0.laborLines.filter((l) => l.ownerId !== t.id), expenseLines: p0.expenseLines.filter((l) => l.ownerId !== t.id) };
+    const a = addTaskExpenseLine(p1, t.id, { quantity: 30, unitPrice: 100, currency: 'USD' });
+    expect(mergedExpenseLines(a.project).get(t.id)?.id).toBe(a.id);
+    expect(planRows(a.project, true).some((r) => r.type === 'expense' && r.line.id === a.id)).toBe(false);
+    expect(planRows(a.project, true, false, false).some((r) => r.type === 'expense' && r.line.id === a.id)).toBe(true);
+    const renamed = updateNode(a.project, t.id, { name: 'CRM Lisans Faturası' });
+    expect(renamed.expenseLines.find((l) => l.id === a.id)!.name).toBe('CRM Lisans Faturası');
+    expect(mergedExpenseLines(renamed).has(t.id)).toBe(true);
+    const b = addExpenseLine(renamed, t.id);
+    expect(mergedExpenseLines(b.project).has(t.id)).toBe(false);
+    expect(planRows(b.project, true).filter((r) => r.type === 'expense' && r.ownerId === t.id)).toHaveLength(2);
   });
 
   it('kaynak yoksa personel satırı eklenmez', () => {

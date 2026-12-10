@@ -276,7 +276,7 @@ export function importMsdpi(xml: string, fileName = ''): MsImportResult {
     startDate: projStart || nodes.find((n): n is TaskNode => n.kind === 'task')?.start || '2000-01-03',
     calendar: 'work5',
     baseCurrency,
-    fx: { [baseCurrency]: 1 },
+    fx: { ...(baseCurrency === 'TRY' ? { USD: 51, EUR: 38 } : {}), [baseCurrency]: 1 },
     autoSchedule: false,
     laborTypes: [lt],
     resources,
