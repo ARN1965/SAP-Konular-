@@ -26,7 +26,17 @@ const TABS: { id: Tab; label: string }[] = [
 export function App() {
   const s = useStore();
   const focus = s.focus && s.tab === 'plan';
-  const { setFocus } = s;
+  const { setFocus, notify } = s;
+  useEffect(() => {
+    const onErr = (e: ErrorEvent) => notify(`Beklenmeyen hata: ${e.message}. İşlem yapılamadı; sorun sürerse sayfayı yenileyin (verileriniz otomatik kaydedilir).`);
+    const onRej = (e: PromiseRejectionEvent) => notify(`Beklenmeyen hata: ${String((e.reason as Error)?.message ?? e.reason)}`);
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onRej);
+    return () => {
+      window.removeEventListener('error', onErr);
+      window.removeEventListener('unhandledrejection', onRej);
+    };
+  }, [notify]);
   useEffect(() => {
     if (!focus) return;
     const onKey = (e: KeyboardEvent) => {
@@ -51,6 +61,9 @@ export function App() {
               ))}
             </select>
             <span className="spacer" />
+            <span className="muted build-stamp" title="Bu sayfanın hangi sürümden derlendiğini gösterir; güncel dosyayı açtığınızdan emin olmak için kullanın">
+              {typeof __BUILD__ === 'string' ? __BUILD__ : ''}
+            </span>
             <span className="saved">{saved ? `Otomatik kaydedildi ${saved}` : ''}</span>
             <Btn onClick={s.undo} disabled={!s.canUndo} title="Geri al (Ctrl+Z)">
               ↶ Geri al

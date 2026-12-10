@@ -173,12 +173,18 @@ export function PlanView() {
       notify('Önce "Kaynaklar" sekmesinden en az bir personel ekleyin.');
       return;
     }
-    update((p) => {
-      const r = kind === 'labor' ? addLaborLine(p, sel.id) : addExpenseLine(p, sel.id);
-      if (!r) return p;
-      id = r.id;
-      return r.project;
-    });
+    try {
+      update((p) => {
+        const r = kind === 'labor' ? addLaborLine(p, sel.id) : addExpenseLine(p, sel.id);
+        if (!r) return p;
+        id = r.id;
+        return r.project;
+      });
+    } catch (err) {
+      console.error('Satır ekleme hatası', err);
+      notify(`${label} satırı eklenemedi: ${(err as Error)?.message ?? err}`);
+      return;
+    }
     if (!id) {
       notify(`${label} satırı eklenemedi: "${sel.name}" satırının altına satır eklenemiyor.`);
       return;
@@ -186,9 +192,10 @@ export function PlanView() {
     selectLine(id, sel.id);
     const hidden = !showLines;
     if (hidden) setShowLines(true);
-    if (filtering) filterNote();
-    else notify(`${label} satırı "${sel.name}" altına eklendi${hidden ? ' ("Alt satırlar" görünümü açıldı)' : ''}; tarihleri task'tan gelir. Miktar/ÖB/Birim fiyat/PB/Dağıtım'ı satırdan düzenleyin.`);
-    setTimeout(() => document.querySelector('.plan-table .p-row.sel, .p-row.sel')?.scrollIntoView({ block: 'nearest' }), 60);
+    const cleared = filtering;
+    if (cleared) setFilter(EMPTY_FILTER);
+    notify(`${label} satırı "${sel.name}" altına eklendi${hidden ? ' ("Alt satırlar" görünümü açıldı)' : ''}${cleared ? ' (yeni satır görünsün diye sütun filtreleri temizlendi)' : ''}; tarihleri task'tan gelir. Miktar/ÖB/Birim fiyat/PB/Dağıtım'ı satırdan düzenleyin.`);
+    setTimeout(() => document.querySelector('.p-row.sel')?.scrollIntoView({ block: 'nearest' }), 60);
   };
 
   const doAddMilestone = () => {
@@ -616,7 +623,11 @@ export function PlanView() {
                           { value: 'labor', label: 'İşçilik' },
                           { value: 'expense', label: 'Masraf' },
                         ]}
-                        onChange={(v) => update((p) => updateNode(p, n.id, { taskType: v as 'labor' | 'expense' }))}
+                        onChange={(v) => {
+                          const nl = project.laborLines.filter((l) => l.ownerId === n.id).length;
+                          update((p) => updateNode(p, n.id, { taskType: v as 'labor' | 'expense' }));
+                          if (v === 'expense' && nl > 0) notify(`Task "${n.name}" Masraf tipine çevrildi; altındaki ${nl} işçilik (kaynak) satırı korunur ve maliyete dahil kalır. Masraf girmek için satırdaki Miktar/Birim fiyat/PB hücrelerini kullanın ya da "+ Masraf satırı" ile ekleyin.`);
+                        }}
                       />
                     ) : (
                       <span className="muted">WBS</span>
