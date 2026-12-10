@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { importMsdpi } from '../src/lib/msproject';
-import { computeCosts } from '../src/lib/calc';
+import { computeCosts, nodeTotals, nodeTotalsByCurrency } from '../src/lib/calc';
+import { importFromXlsx } from '../src/lib/excel';
 import { planRows } from '../src/lib/planRows';
 import { PdfDoc } from '../src/lib/pdf';
-import { DEFAULT_PDF_OPTIONS, buildPlanPdf, layoutPlan, planFilename, summarizePlan, type PdfPlanInput, type PdfPlanOptions } from '../src/lib/planPdf';
+import { DEFAULT_PDF_OPTIONS, buildPlanPdf, layoutPlan, planFilename, prepareRows, summarizePlan, type PdfPlanInput, type PdfPlanOptions } from '../src/lib/planPdf';
 
 const xml = readFileSync(new URL('../src/sample/tbs.xml', import.meta.url), 'utf8');
 const { project: tbs } = importMsdpi(xml, 'tbs.xml');
@@ -162,5 +163,59 @@ describe('Plan PDF çıktısı', () => {
 
   it('dosya adı geçersiz karakterleri temizler', () => {
     expect(planFilename('A/B:C*?', new Date(2026, 0, 5))).toBe('A-B-C--plan-2026-01-05.pdf');
+  });
+});
+
+describe('Plan PDF: bütçe tutarı (planlanan para birimi)', () => {
+  const sap = importFromXlsx(readFileSync(new URL('../src/sample/PS-Tasarim.xlsx', import.meta.url))).project;
+  const sapCost = computeCosts(sap);
+  const mkSap = (o: Partial<PdfPlanOptions> = {}): PdfPlanInput => ({
+    project: sap,
+    rows: planRows(sap, true, true),
+    cost: sapCost,
+    options: { ...DEFAULT_PDF_OPTIONS, title: sap.name, ...o },
+    today: '2026-06-15',
+  });
+
+  it('masraf ve işçilik satırları kendi para biriminde, PB koduyla yazılır; PB\'ler toplanmaz', () => {
+    const rr = prepareRows(mkSap());
+    const lines = rr.filter((r) => r.kind === 'expense' || r.kind === 'labor');
+    expect(lines.length).toBeGreaterThan(0);
+    for (const r of lines) expect(r.cells.amt ?? '').toMatch(/^(|[\d.,]+ [A-Z]{3})$/);
+    const exp = [...sapCost.lines.values()].filter((l) => l.kind === 'expense' && l.planned > 0);
+    const usd = exp.find((l) => l.currency === 'USD');
+    expect(usd).toBeTruthy();
+    const nf = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: Math.abs(usd!.planned) >= 1000 ? 0 : 2 });
+    expect(rr.some((r) => r.kind === 'expense' && r.cells.amt === `${nf.format(usd!.planned)} USD`)).toBe(true);
+    const labor = rr.find((r) => r.kind === 'labor' && r.cells.amt);
+    expect(labor?.cells.amt).toMatch(/ (TRY|USD|EUR)$/);
+  });
+
+  it('WBS/task satırı alt toplamları PB başına ayrı verir; karışık PB " + " ile', () => {
+    const rr = prepareRows(mkSap());
+    const root = rr.find((r) => r.kind === 'wbs')!;
+    const t = nodeTotalsByCurrency(sapCost, root.nodeId!).planned;
+    const curs = Object.keys(t).filter((c) => Math.abs(t[c]) >= 0.005);
+    expect(curs.length).toBeGreaterThan(1);
+    expect(root.cells.amt!.split(' + ')).toHaveLength(curs.length);
+    for (const c of curs) expect(root.cells.amt).toContain(` ${c}`);
+  });
+
+  it('TRY (ana PB) seçeneği tek PB\'de kurla çevrilmiş toplam verir', () => {
+    const rr = prepareRows(mkSap({ amtMode: 'base' }));
+    const root = rr.find((r) => r.kind === 'wbs')!;
+    expect(root.cells.amt).toMatch(new RegExp(`^[\\d.,]+ ${sap.baseCurrency}$`));
+    const total = nodeTotals(sap, sapCost, root.nodeId!).planned;
+    expect(root.cells.amt).toBe(`${new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 }).format(total)} ${sap.baseCurrency}`);
+  });
+
+  it('tutar sütunu seçiliyken tek sayfaya sığar ve PDF üretilir; sütun kapalıyken tutar boş', async () => {
+    const l = layoutPlan(mkSap());
+    expect(l.blocks).toHaveLength(1);
+    expect(l.cols.map((c) => c.key)).toContain('amt');
+    const r = await buildPlanPdf(mkSap());
+    expect(r.pages).toBe(1);
+    const off = layoutPlan(mkSap({ cols: ['no', 'name'] }));
+    expect(off.cols.map((c) => c.key)).toEqual(['no', 'name']);
   });
 });

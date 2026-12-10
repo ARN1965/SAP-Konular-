@@ -18,8 +18,10 @@ export function PdfDialog(props: {
   const [title, setTitle] = useState(props.project.name);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const o: Stored = { ...DEFAULT_PDF_OPTIONS, ...stored, cols: stored.cols?.length ? stored.cols : DEFAULT_PDF_COLS };
-  const set = (p: Partial<Stored>) => setStored({ ...stored, ...p });
+  // Eski kayıtlı seçimlerde Tutar sütunu yoktur; amtMode henüz kaydedilmemişse bir kez eklenir.
+  const storedCols = stored.cols?.length ? (stored.amtMode === undefined ? PDF_COLS.map((c) => c.key).filter((c) => c === 'amt' || stored.cols!.includes(c)) : stored.cols) : DEFAULT_PDF_COLS;
+  const o: Stored = { ...DEFAULT_PDF_OPTIONS, ...stored, cols: storedCols };
+  const set = (p: Partial<Stored>) => setStored({ ...stored, cols: o.cols, amtMode: o.amtMode, ...p });
   const version = typeof __BUILD__ === 'string' ? __BUILD__ : undefined;
 
   const options: PdfPlanOptions = { ...o, title, version, note: props.note };
@@ -126,6 +128,16 @@ export function PdfDialog(props: {
                 <input type="checkbox" checked={c.fixed || o.cols.includes(c.key)} disabled={c.fixed} onChange={() => toggleCol(c.key)} /> {c.label}
               </label>
             ))}
+          </div>
+        </div>
+        <div className="pdf-row">
+          <label>Bütçe tutarı</label>
+          <div className="pdf-opts inline wrap">
+            <select className="inp" data-testid="pdf-amt-mode" value={o.amtMode} onChange={(e) => set({ amtMode: e.target.value as Stored['amtMode'] })} aria-label="Bütçe tutarı para birimi">
+              <option value="planned">Planlanan para biriminde (USD, EUR, TRY… toplanmaz)</option>
+              <option value="base">{props.project.baseCurrency} karşılığı (kurla çevrilmiş)</option>
+            </select>
+            <span className="muted">«Bütçe tutarı» sütunu seçiliyse işçilik ve masraf satırlarında gösterilir.</span>
           </div>
         </div>
         <div className="pdf-row">

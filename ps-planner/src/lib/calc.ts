@@ -253,7 +253,7 @@ export function toBase(p: Project, cur: Currency, amount: number, ym?: YearMonth
 }
 
 /** Plan tutarı aya bağlı olmadığından, aylık dağılımın etkin (ağırlıklı ortalama) kuruyla çevrilir. */
-function avgFxRate(p: Project, cur: Currency, mm: Record<YearMonth, number> | undefined): number {
+export function avgFxRate(p: Project, cur: Currency, mm: Record<YearMonth, number> | undefined): number {
   if (cur === p.baseCurrency) return 1;
   if (!hasMonthlyFx(p, cur) || !mm) return fxRate(p, cur);
   let s = 0;

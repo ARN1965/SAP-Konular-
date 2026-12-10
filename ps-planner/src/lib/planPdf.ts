@@ -4,10 +4,11 @@ import type { PlanRow } from './planRows';
 import type { Span } from './schedule';
 import { DEP_LABEL, isViolated, lineSpanKey } from './schedule';
 import { approvalCounts, approvalState } from './approval';
+import { avgFxRate, nodeTotals, nodeTotalsByCurrency, type CostResult } from './calc';
 import { formatDateTR, fromDayNum, isWorkday, monthShort, toDayNum, todayISO, workdaysBetween } from './dates';
 import { depShort, nodeNumbers } from './tree';
 
-export type PdfColKey = 'no' | 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'bud' | 'faz';
+export type PdfColKey = 'no' | 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'bud' | 'amt' | 'faz';
 export const PDF_COLS: { key: PdfColKey; label: string; fixed?: boolean }[] = [
   { key: 'no', label: 'No' },
   { key: 'name', label: 'WBS / Task', fixed: true },
@@ -17,10 +18,11 @@ export const PDF_COLS: { key: PdfColKey; label: string; fixed?: boolean }[] = [
   { key: 'end', label: 'Bitiş' },
   { key: 'pct', label: '%' },
   { key: 'pred', label: 'Öncül' },
-  { key: 'bud', label: 'Bütçe' },
+  { key: 'bud', label: 'Onay' },
+  { key: 'amt', label: 'Bütçe tutarı' },
   { key: 'faz', label: 'Faz' },
 ];
-export const DEFAULT_PDF_COLS: PdfColKey[] = ['no', 'name', 'start', 'dur', 'end', 'pct', 'pred', 'bud'];
+export const DEFAULT_PDF_COLS: PdfColKey[] = ['no', 'name', 'start', 'dur', 'end', 'pct', 'pred', 'bud', 'amt'];
 
 export type PdfZoom = 'auto' | 'day' | 'week' | 'month';
 export type PdfPageSize = 'auto' | 'A4' | 'A3' | 'A2' | 'A1';
@@ -33,6 +35,8 @@ export interface PdfPlanOptions {
   orientation: PdfOrientation;
   zoom: PdfZoom;
   cols: PdfColKey[];
+  /** Tutar sütunu: planlanan para birimi (PB'ler toplanmaz) ya da ana para birimine (aylık kurla) çevrilmiş. */
+  amtMode: 'planned' | 'base';
   arrows: boolean;
   /** Bütçesi onaysız (turuncu) kalemleri ayrı renkte göster. */
   unapprovedColors: boolean;
@@ -51,6 +55,7 @@ export const DEFAULT_PDF_OPTIONS: PdfPlanOptions = {
   orientation: 'auto',
   zoom: 'auto',
   cols: DEFAULT_PDF_COLS,
+  amtMode: 'planned',
   arrows: true,
   unapprovedColors: true,
   title: '',
@@ -60,7 +65,7 @@ export const DEFAULT_PDF_OPTIONS: PdfPlanOptions = {
 export interface PdfPlanInput {
   project: Project;
   rows: PlanRow[];
-  cost: { schedule: Map<string, Span>; lines: Map<string, { planned: number }> };
+  cost: Pick<CostResult, 'schedule' | 'lines' | 'nodes'>;
   options: PdfPlanOptions;
   /** Sınama için sabit tarih. */
   today?: string;
@@ -88,8 +93,35 @@ interface RRow {
   taskType?: 'labor' | 'expense';
 }
 
-function prepareRows(input: PdfPlanInput): RRow[] {
+const NF2 = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+const fmtAmt = (v: number) => (Math.abs(v) >= 1000 ? NF : NF2).format(v);
+
+/** Para birimi başına tek bir tutar yazar; farklı PB'ler toplanmaz, " + " ile ayrı sıralanır. */
+function moneyText(m: Record<string, number>): string {
+  return Object.entries(m)
+    .filter(([, v]) => Math.abs(v) >= 0.005)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([c, v]) => `${fmtAmt(v)} ${c}`)
+    .join(' + ');
+}
+
+export function prepareRows(input: PdfPlanInput): RRow[] {
   const { project, rows, cost } = input;
+  const base = input.options.amtMode === 'base';
+  const showAmt = input.options.cols.includes('amt');
+  const nodeAmt = (id: string) => {
+    if (base) {
+      const v = nodeTotals(project, cost as CostResult, id).planned;
+      return Math.abs(v) >= 0.005 ? `${fmtAmt(v)} ${project.baseCurrency}` : '';
+    }
+    return moneyText(nodeTotalsByCurrency(cost as CostResult, id).planned);
+  };
+  const lineAmt = (id: string) => {
+    const lc = cost.lines.get(id);
+    if (!lc || Math.abs(lc.planned) < 0.005) return '';
+    if (base) return `${fmtAmt(lc.planned * avgFxRate(project, lc.currency, lc.monthly))} ${project.baseCurrency}`;
+    return `${fmtAmt(lc.planned)} ${lc.currency}`;
+  };
   const no = nodeNumbers(project);
   const appr = approvalCounts(project);
   const preds = new Map<string, string[]>();
@@ -120,6 +152,7 @@ function prepareRows(input: PdfPlanInput): RRow[] {
           pct: sp ? String(Math.round(wbs ? sp.progress : n.progress)) : '',
           pred: wbs ? '' : (preds.get(n.id) ?? []).join('; '),
           bud: st === 'unapproved' ? 'Onaysız' : st === 'partial' ? 'Kısmen' : 'Onaylı',
+          amt: nodeAmt(n.id),
           faz: n.kind === 'task' ? n.phase ?? '' : '',
         },
       });
@@ -150,7 +183,7 @@ function prepareRows(input: PdfPlanInput): RRow[] {
         bold: false,
         span: sp,
         unapproved: ownerUn,
-        cells: { type: 'İşçilik', start: sp ? formatDateTR(sp.start) : '', end: sp ? formatDateTR(sp.end) : '' },
+        cells: { type: 'İşçilik', start: sp ? formatDateTR(sp.start) : '', end: sp ? formatDateTR(sp.end) : '', amt: lineAmt(l.id) },
       });
       continue;
     }
@@ -160,11 +193,11 @@ function prepareRows(input: PdfPlanInput): RRow[] {
     out.push({
       kind: 'expense',
       depth: r.depth,
-      name: `${l.name || l.materialDesc || l.expenseCode || 'Masraf'} (${NF.format(planned)} ${l.currency})`,
+      name: showAmt ? l.name || l.materialDesc || l.expenseCode || 'Masraf' : `${l.name || l.materialDesc || l.expenseCode || 'Masraf'} (${NF.format(planned)} ${l.currency})`,
       bold: false,
       span: sp,
       unapproved: ownerUn,
-      cells: { type: 'Masraf', start: sp ? formatDateTR(sp.start) : '', end: sp ? formatDateTR(sp.end) : '' },
+      cells: { type: 'Masraf', start: sp ? formatDateTR(sp.start) : '', end: sp ? formatDateTR(sp.end) : '', amt: lineAmt(l.id) },
     });
   }
   return out;
@@ -214,17 +247,21 @@ const mm = (pt: number) => Math.round((pt * 25.4) / 72);
 function colWidths(doc: PdfDoc, rr: RRow[], keys: PdfColKey[]) {
   const f = doc.font('regular');
   const fb = doc.font('bold');
-  const base: Record<PdfColKey, number> = { no: 20, name: 0, type: 36, start: 46, dur: 24, end: 46, pct: 26, pred: 0, bud: 38, faz: 38 };
+  const base: Record<PdfColKey, number> = { no: 20, name: 0, type: 36, start: 46, dur: 24, end: 46, pct: 26, pred: 0, bud: 38, amt: 0, faz: 38 };
   let nameW = 90;
   let predW = 36;
+  let amtW = 56;
   for (const r of rr) {
     const w = 8 + r.depth * 7 + (r.bold ? fb : f).width(r.name, FS) + 4;
     if (w > nameW) nameW = w;
     const pw = f.width(r.cells.pred ?? '', FS) + 6;
     if (pw > predW) predW = pw;
+    const aw = (r.bold ? fb : f).width(r.cells.amt ?? '', FS) + 6;
+    if (aw > amtW) amtW = aw;
   }
   base.name = Math.min(300, Math.max(110, nameW));
   base.pred = Math.min(120, Math.max(40, predW));
+  base.amt = Math.min(170, Math.max(amtW, 62));
   let x = 0;
   const cols = keys.map((key) => {
     const w = base[key];
@@ -482,7 +519,7 @@ function drawBlock(page: PdfPage, L: PlanLayout, input: PdfPlanInput, b: Block, 
   cv.rect(0, 0, W, HEAD_H, { fill: C.head });
   cv.line(0, HEAD_H, W, HEAD_H, C.headLine, 0.6);
   for (const c of cols) {
-    cv.text(c.label, c.key === 'dur' || c.key === 'pct' ? c.x + c.w - 2 : c.x + 3, HEAD_H / 2 + FS * 0.35 + 7.5, FS - 0.5, { style: 'bold', color: C.text, align: c.key === 'dur' || c.key === 'pct' ? 'right' : 'left' });
+    cv.text(c.label, c.key === 'dur' || c.key === 'pct' || c.key === 'amt' ? c.x + c.w - 2 : c.x + 3, HEAD_H / 2 + FS * 0.35 + 7.5, FS - 0.5, { style: 'bold', color: C.text, align: c.key === 'dur' || c.key === 'pct' || c.key === 'amt' ? 'right' : 'left' });
     if (c.x > 0) cv.line(c.x, 0, c.x, HEAD_H + bodyH, C.line);
   }
   cv.line(gx0, 0, gx0, HEAD_H + bodyH, C.headLine, 0.8);
@@ -525,7 +562,7 @@ function drawBlock(page: PdfPage, L: PlanLayout, input: PdfPlanInput, b: Block, 
       }
       const v = r.cells[c.key] ?? '';
       if (!v) continue;
-      const right = c.key === 'dur' || c.key === 'pct' || c.key === 'no';
+      const right = c.key === 'dur' || c.key === 'pct' || c.key === 'no' || c.key === 'amt';
       const tc = c.key === 'bud' ? (v === 'Onaysız' && col ? '#c2571a' : v === 'Kısmen' && col ? '#9a3f0a' : C.muted) : c.key === 'no' ? C.muted : color;
       cv.text(cv.fit(v, c.w - 4, FS), right ? c.x + c.w - 2 : c.x + 3, base, FS, { color: tc, align: right ? 'right' : 'left', style: c.key === 'bud' && v === 'Onaysız' && col ? 'bold' : r.bold && c.key !== 'pred' ? 'bold' : 'regular' });
     }

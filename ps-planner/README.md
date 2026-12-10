@@ -103,7 +103,8 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 Plan sekmesinde araç çubuğundaki **⬇ PDF indir** düğmesi bir seçenek penceresi açar; **⬇ PDF indir** ile dosya tek tıkla iner (`<proje adı>-plan-<yyyy-aa-gg>.pdf`). Sunucu/internet gerekmez; PDF tarayıcıda üretilir, yazı tipi dosyaya gömülür (ş ğ ı İ ö ü ç doğru çıkar), çıktı vektördür (yakınlaştırınca bulanıklaşmaz, metin seçilip aranabilir).
 - **Tek sayfaya sığdır (varsayılan):** görünen tüm satırlar + tablo sütunları + projenin tüm zaman aralığı tek sayfaya sığar; ölçek otomatik hesaplanır. Sayfa boyutu *Otomatik* ise okunaklı (≥ 6,5 pt) olan en küçük boyut seçilir: A4 → A3 → A2 → A1; yön (yatay/dikey) en büyük yazıyı verecek şekilde seçilir (60+ satırda genelde dikey A2/A1 çıkar). Sabit boyut (A4/A3/A2/A1) seçerseniz ve yazı çok küçülürse pencerede ⚠ okunabilirlik uyarısı görünür.
 - **Çok sayfaya böl:** gerçek boyutta basar; satırlar ve zaman blokları ortadan kesilmez, tablo ile Gantt aynı satır hizasındadır, başlık/tablo her sayfada tekrarlanır, "Sayfa i / N" ve kapsanan satır/tarih aralığı alt bilgide yazılır.
-- **Seçenekler:** zaman ölçeği (otomatik/Gün/Hafta/Ay), sütunlar (No, WBS/Task, Tip, Başlangıç, Süre, Bitiş, %, Öncül, Bütçe, Faz), bağımlılık okları (FS/SS/FF/SF, ihlal kırmızı kesikli), onaysız (turuncu) renkler, başlık, isteğe bağlı tarih aralığı. Mevcut sütun filtreleri ve **Alt satırlar** görünümü PDF'e aynen yansır; seçimler hatırlanır. Üstte başlık, tarih ve sürüm; altta renk açıklaması bulunur.
+- **Seçenekler:** zaman ölçeği (otomatik/Gün/Hafta/Ay), sütunlar (No, WBS/Task, Tip, Başlangıç, Süre, Bitiş, %, Öncül, Onay, **Bütçe tutarı**, Faz), bağımlılık okları (FS/SS/FF/SF, ihlal kırmızı kesikli), onaysız (turuncu) renkler, başlık, isteğe bağlı tarih aralığı. Mevcut sütun filtreleri ve **Alt satırlar** görünümü PDF'e aynen yansır; seçimler hatırlanır. Üstte başlık, tarih ve sürüm; altta renk açıklaması bulunur.
+- **Bütçe tutarı:** işçilik ve masraf satırlarının planlanan tutarı **satırın kendi para biriminde** yazılır (örn. `46.000 USD`, `450.000 TRY`); farklı para birimleri toplanmaz — WBS/task satırlarında alt kalemler PB başına ayrı gösterilir (örn. `815.000 TRY + 7.000 USD`). İsterseniz penceredeki **Bütçe tutarı** seçiminden tutarları ana para birimine (aylık kur tahminiyle çevrilmiş) alabilirsiniz. «Onay» sütunu Onaylı/Onaysız/Kısmen bütçe durumunu gösterir.
 - **Lisans:** gömülü yazı tipi *Carlito* (SIL Open Font License 1.1) alt kümesidir (yalnız Latin + Türkçe karakterler, ≈ 80 KB). ₺ simgesi bu yazı tipinde olmadığından PDF'te "TL" yazılır.
 
 ## Plan tablosu sütunları (Öncül yalnız öncül)
@@ -204,7 +205,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # 189 birim testi (PDF çıktısı dahil; MS Project XML içe aktarma, çoklu proje, onay/turuncu, toplu ücret, dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri, Plan sütun modeli/filtreleri)
+npm test           # 193 birim testi (PDF çıktısı dahil; MS Project XML içe aktarma, çoklu proje, onay/turuncu, toplu ücret, dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri, Plan sütun modeli/filtreleri)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 
