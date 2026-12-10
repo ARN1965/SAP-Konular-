@@ -32,6 +32,15 @@ export function addExpenseLine(p: Project, ownerId: string): { project: Project;
   return { project: expandChain({ ...p, expenseLines: [...p.expenseLines, line] }, ownerId), id: line.id };
 }
 
+/** Masraf task'ına doğrudan masraf girişi: task'ın henüz masraf satırı yoksa ilk satır oluşturulur ve `patch` uygulanır. */
+export function addTaskExpenseLine(p: Project, taskId: string, patch: Partial<ExpenseLine>): { project: Project; id: string } {
+  const existing = p.expenseLines.find((l) => l.ownerId === taskId);
+  if (existing) return { project: updateExpenseLine(p, existing.id, patch), id: existing.id };
+  const r = addExpenseLine(p, taskId);
+  const task = p.nodes.find((n) => n.id === taskId);
+  return { project: updateExpenseLine(r.project, r.id, { name: task?.name ?? '', ...patch }), id: r.id };
+}
+
 export function updateLaborLine(p: Project, id: string, patch: Partial<LaborLine>): Project {
   return { ...p, laborLines: p.laborLines.map((x) => (x.id === id ? { ...x, ...patch } : x)) };
 }

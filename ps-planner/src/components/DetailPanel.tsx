@@ -70,7 +70,7 @@ export function DetailPanel() {
         </section>
         <section>
           <h4>
-            Masraf planı <Btn onClick={addExpense}>+ Masraf ekle</Btn>
+            Masraf planı <Btn kind={node.kind === 'task' && node.taskType === 'expense' && !expense.length ? 'primary' : undefined} onClick={addExpense}>+ Masraf satırı</Btn>
           </h4>
           {expense.length ? (
             <table className="grid">
@@ -95,7 +95,7 @@ export function DetailPanel() {
               </tbody>
             </table>
           ) : (
-            <p className="muted">Bu düğüme doğrudan masraf satırı eklenmemiş.</p>
+            <p className="muted">{node.kind === 'task' && node.taskType === 'expense' ? 'Masraf task\u0027ı: tutarı Plan tablosundaki satırdan (Miktar, Birim fiyat, PB, Dağıtım) doğrudan girebilir ya da "+ Masraf satırı" ile birden fazla kalem ekleyebilirsiniz.' : 'Bu düğüme doğrudan masraf satırı eklenmemiş.'}</p>
           )}
         </section>
         {node.kind === 'task' && (

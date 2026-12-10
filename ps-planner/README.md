@@ -124,6 +124,7 @@ Plan sekmesinde alan pencere yüksekliğini doldurur ve her şey sürükleyerek 
 Plan tablosunda **WBS / Task, Tip, Başlangıç, Süre, Bitiş, %, Öncül, Kod / Tür, Work, PB ve Tutar** başlıklarının yanında küçük bir **▼** simgesi vardır (sütun sınırını sürükleme alanından ayrıdır; çift tıklama/boyutlandırma aynen çalışır). Tıklayınca menü açılır:
 
 - **Tip**: onay kutuları — WBS, İşçilik task'ı, Masraf task'ı, Personel satırı, Masraf satırı, Milestone.
+- **Masraf task'ına doğrudan giriş:** Plan'da "+ Masraf task'ı" ile eklenen, henüz masraf satırı olmayan task'ın kendi satırında Kod/Tür, Miktar, ÖB, Birim fiyat, PB, Tutar ve Dağıtım hücreleri boş-düzenlenebilir görünür; ilk girişte task'ın altında masraf satırı otomatik oluşur (aylık dağıtım task tarihlerine göre, 8 yöntem). Birden çok kalem için detay panelindeki **+ Masraf satırı** kullanılır.
 - **WBS / Task**: metin içerir (ad, kod, malzeme, personel); ayrıca personel listesi ve "⚠ yalnız uyarısı olanlar".
 - **Kod / Tür**: işçilik türü (P1/P2/P3) onay kutuları + masraf çeşidi içerir. **PB**: para birimi onay kutuları. **Work / Tutar**: en az–en çok.
 - **Başlangıç / Bitiş**: tarih aralığı (≥ / ≤). **Süre / %**: en az–en çok. **Öncül**: Hepsi / var / yok.

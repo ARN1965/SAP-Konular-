@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { exportToXlsx, importFromXlsx } from '../src/lib/excel';
 import { computeCosts, nodeTotals } from '../src/lib/calc';
-import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine } from '../src/lib/lines';
+import { addExpenseLine, addLaborLine, addTaskExpenseLine, canMoveLine, deleteLine, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine } from '../src/lib/lines';
 import { planRows } from '../src/lib/planRows';
 import { rootNode, updateNode } from '../src/lib/tree';
 import type { Project, TaskNode } from '../src/types';
@@ -31,6 +31,19 @@ describe('Plan tablosunda manuel alt satırlar', () => {
     expect(after.planned).toBeGreaterThan(before.planned);
     const monthlySum = (id: string) => Object.values(c.lines.get(id)!.monthly).reduce((x, y) => x + y, 0);
     expect(monthlySum(b.id)).toBeCloseTo(1000, 6);
+  });
+
+  it('masraf task\u0027ına doğrudan giriş ilk masraf satırını oluşturur ve aylara dağıtır', () => {
+    const p0 = base();
+    const t = { ...firstTask(p0), taskType: 'expense' as const };
+    const p1 = { ...p0, nodes: p0.nodes.map((n) => (n.id === t.id ? t : n)), expenseLines: p0.expenseLines.filter((l) => l.ownerId !== t.id) };
+    const a = addTaskExpenseLine(p1, t.id, { quantity: 3, unitPrice: 500, currency: 'TRY' });
+    const b = addTaskExpenseLine(a.project, t.id, { unit: 'ADT' });
+    expect(b.id).toBe(a.id);
+    expect(b.project.expenseLines.filter((l) => l.ownerId === t.id)).toHaveLength(1);
+    const c = computeCosts(b.project);
+    expect(c.lines.get(a.id)!.planned).toBe(1500);
+    expect(Object.values(c.lines.get(a.id)!.monthly).reduce((x, y) => x + y, 0)).toBeCloseTo(1500, 6);
   });
 
   it('kaynak yoksa personel satırı eklenmez', () => {

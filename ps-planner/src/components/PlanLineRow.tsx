@@ -1,12 +1,13 @@
 import type { ReactNode } from 'react';
-import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus, PlanNode } from '../types';
+import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus, PlanNode, Project } from '../types';
 import { setBudgetApproved, type ApprovalCount } from '../lib/approval';
 import { CURRENCIES } from '../types';
 import { effectiveRate, nodeTotals } from '../lib/calc';
 import type { ColWidths } from './planCols';
 import { formatDateTR, workdaysBetween } from '../lib/dates';
 import { lineSpanKey } from '../lib/schedule';
-import { ensureExpenseType, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
+import { addTaskExpenseLine, ensureExpenseType, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
+import { METHODS, METHOD_LABEL, type DistMethod } from '../lib/expenses';
 import { useStore } from '../store';
 import { DistCell } from './shared';
 import { MS_STATUS, MS_STATUS_LABEL, updateMilestone } from '../lib/revenue';
@@ -69,8 +70,50 @@ function EmptyPlanCells({ cols }: { cols: ColWidths }) {
 
 /** WBS/task satırı: alt satırlar dahil toplam tutar (ana para biriminde); diğer satır alanları boş. */
 export function NodeAmountCells({ nodeId, cols }: { nodeId: string; cols: ColWidths }) {
-  const { project, cost } = useStore();
+  const { project, cost, update, notify } = useStore();
   const tot = nodeTotals(project, cost, nodeId).planned;
+  const node = project.nodes.find((n) => n.id === nodeId);
+  // Masraf task'ının henüz masraf satırı yoksa değerler doğrudan bu satırda girilir; ilk giriş masraf satırını oluşturur
+  const draft = node?.kind === 'task' && node.taskType === 'expense' && !project.expenseLines.some((l) => l.ownerId === nodeId);
+  if (draft) {
+    const first = (patch: Partial<ExpenseLine>, after?: (p: Project, id: string) => Project) =>
+      update((p) => {
+        const r = addTaskExpenseLine(p, nodeId, patch);
+        return after ? after(r.project, r.id) : r.project;
+      });
+    const pick = (v: string) => {
+      const m = v as DistMethod;
+      first({}, (p, id) => (m === 'task' || m === 'even' || m === 'manual' || m === 'custom' ? p : updateExpenseLine(p, id, { distribution: { mode: 'curve', curve: m } })));
+      if (m === 'even' || m === 'manual' || m === 'custom') notify('Masraf satırı oluşturuldu; yöntemi satırın Dağıtım hücresinden ayarlayın.');
+    };
+    return (
+      <>
+        <C w={cols.code} cls="c-code" title="Masraf çeşidi kodu (girince masraf satırı oluşur)">
+          <TextCell value="" list="exp-codes" placeholder="Masraf çeşidi" onCommit={(v) => v.trim() && first({ expenseCode: v.trim() }, (p, id) => ensureExpenseType(p, v, p.expenseLines.find((l) => l.id === id)?.name ?? ''))} />
+        </C>
+        <C w={cols.work} cls="c-num" />
+        <C w={cols.qty} cls="c-num" title="Miktar">
+          <NumCell value={undefined} min={0} onCommit={(v) => first({ quantity: v })} />
+        </C>
+        <C w={cols.unit} cls="c-unit" title="Ölçü birimi">
+          <TextCell value="" placeholder="ADT" onCommit={(v) => v.trim() && first({ unit: v.trim() })} />
+        </C>
+        <C w={cols.price} cls="c-num" title="Birim fiyat">
+          <NumCell value={undefined} min={0} onCommit={(v) => first({ unitPrice: v })} />
+        </C>
+        <C w={cols.cur} cls="c-cur" title="Para birimi">
+          <SelectCell value={project.baseCurrency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => first({ currency: v })} />
+        </C>
+        <C w={cols.amt} cls="c-amt" title="Toplam tutar (miktar 1 × birim fiyat olarak girilir)">
+          <NumCell value={undefined} min={0} onCommit={(v) => first({ quantity: 1, unitPrice: v })} />
+        </C>
+        <C w={cols.dist} cls="c-dist" title="Aylara dağıtım yöntemi (task tarihlerine göre)">
+          <SelectCell value="task" options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))} onChange={pick} />
+        </C>
+        <C w={cols.act} cls="c-act" />
+      </>
+    );
+  }
   return (
     <>
       <C w={cols.code} cls="c-code" />
