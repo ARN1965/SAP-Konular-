@@ -6,7 +6,7 @@ import { lineSpanKey } from './schedule';
 import { monthEdit, parsePasteNumber, trKey } from './psTable';
 
 /** Masraf Planlama ekranındaki dağıtım yöntemleri (satır başına). */
-export type DistMethod = 'task' | 'even' | CurveKind | 'manual';
+export type DistMethod = 'task' | 'even' | CurveKind | 'manual' | 'periodic';
 
 export const METHOD_LABEL: Record<DistMethod, string> = {
   task: 'Eşit (task/WBS tarihlerine göre)',
@@ -17,19 +17,23 @@ export const METHOD_LABEL: Record<DistMethod, string> = {
   s: CURVE_LABEL.s,
   custom: CURVE_LABEL.custom,
   manual: 'Elle (aylık tutarlar)',
+  periodic: 'Periyodik (abonelik)',
 };
 
 export const METHODS = Object.keys(METHOD_LABEL) as DistMethod[];
+/** İşçilik satırları periyodik ödeme yapmaz. */
+export const LABOR_METHODS = METHODS.filter((m) => m !== 'periodic');
 
 export function methodOf(d: Distribution): DistMethod {
   return d.mode === 'curve' ? d.curve : d.mode;
 }
 
-/** Yapıştırılan metinden yöntem bulur ("eşit", "S eğrisi", "ön yüklü", "çan", "elle", "özel"...). */
+/** Yapıştırılan metinden yöntem bulur ("eşit", "S eğrisi", "ön yüklü", "çan", "elle", "özel", "periyodik"...). */
 export function parseMethod(text: string): DistMethod | undefined {
   const k = trKey(text);
   if (!k) return undefined;
   for (const m of METHODS) if (trKey(METHOD_LABEL[m]) === k) return m;
+  if (k.startsWith('periyodik') || k.startsWith('abonelik') || k.startsWith('yinelen')) return 'periodic';
   if (k.startsWith('on')) return 'front';
   if (k.startsWith('arka')) return 'back';
   if (k.startsWith('can') || k.startsWith('normal')) return 'bell';
@@ -40,15 +44,26 @@ export function parseMethod(text: string): DistMethod | undefined {
   return undefined;
 }
 
-/** Satırın toplam tutarı (miktar × birim fiyat). */
+/** Satırın toplam tutarı: miktar × birim fiyat; periyodik satırda bu her ödemenin tutarıdır, toplam için cost.lines kullanın. */
 export const expenseAmount = (l: ExpenseLine) => expenseLinePlanned(l);
 
-/** Toplam tutarı doğrudan girer: birim fiyatı (miktar 0 ise miktar=1) buna göre ayarlar. */
-export function setExpenseAmount(p: Project, id: string, amount: number): Project {
+/** Satırın planlanan toplamı (periyodikte ödeme sayısı × her ödeme). */
+export const expenseTotal = (l: ExpenseLine, cost: CostResult) => cost.lines.get(l.id)?.planned ?? expenseLinePlanned(l);
+
+/** Satırdaki ödeme sayısı (periyodik değilse 1). */
+export const paymentCount = (l: ExpenseLine, cost: CostResult) => (l.distribution.mode === 'periodic' ? Math.max(1, Object.keys(cost.lines.get(l.id)?.monthly ?? {}).length) : 1);
+
+/** Toplam tutarı doğrudan girer: birim fiyatı (miktar 0 ise miktar=1) buna göre ayarlar; periyodikte toplam ödeme sayısına bölünür. */
+export function setExpenseAmount(p: Project, id: string, amount: number, payments = 1): Project {
   const l = p.expenseLines.find((x) => x.id === id);
   if (!l) return p;
-  const a = Math.max(0, amount);
+  const a = Math.max(0, amount) / Math.max(1, payments);
   return l.quantity > 0 ? updateExpenseLine(p, id, { unitPrice: a / l.quantity }) : updateExpenseLine(p, id, { quantity: 1, unitPrice: a });
+}
+
+/** Periyodik ödeme özeti: "Her ödeme: X · Ödeme sayısı: N · Toplam: Y". */
+export function paymentSummary(each: number, n: number, currency: string, fmt: (v: number) => string): string {
+  return `Her ödeme: ${fmt(each)} ${currency} · Ödeme sayısı: ${n} · Toplam: ${fmt(each * n)} ${currency}`;
 }
 
 /**
@@ -59,6 +74,10 @@ export function setDistributionMethod(p: Project, ids: string[], method: DistMet
   const idSet = new Set(ids);
   const apply = <T extends { id: string; ownerId: string; distribution: Distribution }>(l: T): T => {
       if (!idSet.has(l.id)) return l;
+      if (method === 'periodic') {
+        if (!p.expenseLines.some((x) => x.id === l.id)) return l;
+        return l.distribution.mode === 'periodic' ? l : { ...l, distribution: { mode: 'periodic', every: 12 } };
+      }
       const cur = cost.lines.get(l.id)?.monthly ?? {};
       const curMonths = Object.keys(cur).filter((m) => cur[m]).sort();
       const range = distributionMonths(p, { mode: 'task' }, lineSpanKey(cost.schedule, l), cost.schedule);
@@ -166,7 +185,7 @@ export function applyExpenseCell(p: Project, id: string, col: number, text: stri
       return c ? updateExpenseLine(p, id, { currency: c }) : p;
     }
     case EXP_COL.amount:
-      return num === undefined ? p : setExpenseAmount(p, id, num);
+      return num === undefined ? p : setExpenseAmount(p, id, num, paymentCount(l, cost));
     case EXP_COL.method: {
       const m = parseMethod(t);
       return m ? setDistributionMethod(p, [id], m, cost) : p;

@@ -28,6 +28,8 @@ function shiftDistribution(d: Distribution, months: number): Distribution {
     }
     case 'manual':
       return { ...d, values: shiftKeys(d.values, months) ?? {} };
+    case 'periodic':
+      return { ...d, ...(d.start ? { start: addMonths(d.start, months) } : {}), ...(d.end ? { end: addMonths(d.end, months) } : {}) };
   }
 }
 

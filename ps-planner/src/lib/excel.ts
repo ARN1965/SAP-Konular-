@@ -190,9 +190,13 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     row[FIRST_MONTH_COL] = s ? round2(s) : null;
     rows.push([...row, ...cells]);
   };
-  const distRows: Cell[][] = [['Satır no (PS Tasarım)', 'Yöntem', 'Eğri', 'İlk ay', 'Son ay', 'Ağırlıklar % (ay=yüzde;...)']];
+  const distRows: Cell[][] = [['Satır no (PS Tasarım)', 'Yöntem', 'Eğri', 'İlk ay', 'Son ay', 'Ağırlıklar % (ay=yüzde;...)', 'Periyot (ay)', 'Ödeme sayısı']];
   const ldRows: Cell[][] = [['Satır no (PS Tasarım)', 'Başlangıç', 'Süre (iş günü)']];
   const noteDist = (d: Distribution) => {
+    if (d.mode === 'periodic') {
+      distRows.push([rows.length, 'Periyodik', null, d.start ?? null, d.end ?? null, null, d.every, d.count ?? null]);
+      return;
+    }
     if (d.mode !== 'curve') return;
     const w = d.curve === 'custom' ? Object.entries(d.weights ?? {}).sort(([a], [b]) => a.localeCompare(b)).map(([m, v]) => `${m}=${v}`).join(';') : '';
     distRows.push([rows.length, 'Eğri', CURVE_CODE[d.curve], d.start ?? null, d.end ?? null, w || null]);
@@ -293,7 +297,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     depRows.push([wbsCodeOf(a.parentId ?? ''), a.name, wbsCodeOf(b.parentId ?? ''), b.name, d.lag, d.type ?? 'FS']);
   }
   XLSX.utils.book_append_sheet(wb, sheetFromRows(depRows, [14, 32, 14, 32, 14, 16]), SHEET_DEPS);
-  if (distRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(distRows, [20, 10, 10, 10, 10, 60]), SHEET_DIST);
+  if (distRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(distRows, [20, 10, 10, 10, 10, 60, 12, 12]), SHEET_DIST);
   if (ldRows.length > 1) XLSX.utils.book_append_sheet(wb, sheetFromRows(ldRows, [20, 12, 14]), SHEET_LDATES);
   if (revRows.length > 1) {
     const rs = sheetFromRows(revRows, [20, 12, 16]);
@@ -695,6 +699,14 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     const byCode = new Map(Object.entries(CURVE_CODE).map(([k, v]) => [trKey(v), k as CurveKind]));
     for (const r of sheetRows(distSheet).slice(1)) {
       const id = rowOfLine.get(num(r[0]) ?? -1);
+      if (id && trKey(r[1]).startsWith('periyodik')) {
+        const every = Math.max(1, Math.round(num(r[6]) ?? 12));
+        const count = num(r[7]);
+        const a = parseMonthCell(r[3]);
+        const b = parseMonthCell(r[4]);
+        curveRows.set(id, { mode: 'periodic', every, ...(a ? { start: a } : {}), ...(b ? { end: b } : {}), ...(count !== undefined && count >= 1 ? { count: Math.round(count) } : {}) });
+        continue;
+      }
       const curve = byCode.get(trKey(r[2]));
       if (!id || !curve) continue;
       const d: Distribution = { mode: 'curve', curve };
@@ -904,13 +916,13 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
     const c0 = computeCosts(result);
     const revert = <T extends { id: string; distribution: Distribution }>(ls: T[], planned: (l: T) => number): T[] =>
       ls.map((l) => {
-        if (l.distribution.mode !== 'curve') return l;
+        if (l.distribution.mode !== 'curve' && l.distribution.mode !== 'periodic') return l;
         const lc = c0.lines.get(l.id);
         const raw = rawMonthly.get(l.id) ?? {};
         const ms = new Set([...Object.keys(raw), ...Object.keys(lc?.monthly ?? {})]);
         if ([...ms].every((m) => Math.abs((lc?.monthly[m] ?? 0) - (raw[m] ?? 0)) < 0.011)) return l;
-        warnings.push(`Satır ${[...rowOfLine].find(([, id]) => id === l.id)?.[0] ?? '?'}: eğri dağılımı Excel'deki aylık değerlerle uyuşmadığından aylık değerler elle girilmiş olarak korundu.`);
-        return { ...l, distribution: detectDistribution(raw, planned(l)) };
+        warnings.push(`Satır ${[...rowOfLine].find(([, id]) => id === l.id)?.[0] ?? '?'}: ${l.distribution.mode === 'periodic' ? 'periyodik ödeme planı' : 'eğri dağılımı'} Excel'deki aylık değerlerle uyuşmadığından aylık değerler elle girilmiş olarak korundu.`);
+        return { ...l, distribution: l.distribution.mode === 'periodic' ? ({ mode: 'manual', values: { ...raw } } as Distribution) : detectDistribution(raw, planned(l)) };
       });
     result.laborLines = revert(result.laborLines, (l) => laborLinePlanned(result, l).planned);
     result.expenseLines = revert(result.expenseLines, (l) => expenseLinePlanned(l));

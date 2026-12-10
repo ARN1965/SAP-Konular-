@@ -2,12 +2,12 @@ import type { ReactNode } from 'react';
 import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus, PlanNode, Project } from '../types';
 import { setBudgetApproved, type ApprovalCount } from '../lib/approval';
 import { CURRENCIES } from '../types';
-import { effectiveRate, nodeTotals } from '../lib/calc';
+import { effectiveRate, expenseLinePlanned, nodeTotals } from '../lib/calc';
 import type { ColWidths } from './planCols';
 import { formatDateTR, workdaysBetween } from '../lib/dates';
 import { lineSpanKey } from '../lib/schedule';
 import { addTaskExpenseLine, deleteLine, ensureExpenseType, mergedExpenseLines, setExpenseSpan, updateExpenseLine, updateLaborLine } from '../lib/lines';
-import { METHODS, METHOD_LABEL, type DistMethod } from '../lib/expenses';
+import { METHODS, METHOD_LABEL, paymentSummary, type DistMethod } from '../lib/expenses';
 import { useStore } from '../store';
 import { DistCell } from './shared';
 import { MS_STATUS, MS_STATUS_LABEL, updateMilestone } from '../lib/revenue';
@@ -87,8 +87,13 @@ export function NodeAmountCells({ nodeId, cols }: { nodeId: string; cols: ColWid
       });
     const pick = (v: string) => {
       const m = v as DistMethod;
-      first({}, (p, id) => (m === 'task' || m === 'even' || m === 'manual' || m === 'custom' ? p : updateExpenseLine(p, id, { distribution: { mode: 'curve', curve: m } })));
+      first({}, (p, id) =>
+        m === 'task' || m === 'even' || m === 'manual' || m === 'custom'
+          ? p
+          : updateExpenseLine(p, id, { distribution: m === 'periodic' ? { mode: 'periodic', every: 12 } : { mode: 'curve', curve: m } }),
+      );
       if (m === 'even' || m === 'manual' || m === 'custom') notify('Masraf satırı oluşturuldu; yöntemi satırın Dağıtım hücresinden ayarlayın.');
+      if (m === 'periodic') notify('Periyodik (abonelik) masraf satırı oluşturuldu: varsayılan 12 ayda bir. Periyodu/ilk ödeme ayını satırın 📅 düğmesinden ayarlayın; birim fiyat × miktar = her ödeme.');
     };
     return (
       <>
@@ -310,7 +315,7 @@ function ExpenseFieldCells({ line, cols, onDelete, deleteTitle = 'Satırı sil' 
       <C w={cols.cur} cls="c-cur" title="Para birimi">
         <SelectCell value={line.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateExpenseLine(p, line.id, { currency: v }))} />
       </C>
-      <C w={cols.amt} cls="c-amt" title="Planlanan tutar (Miktar × Birim fiyat)">
+      <C w={cols.amt} cls="c-amt" title={line.distribution.mode === 'periodic' ? `Toplam plan = ödeme sayısı × (Miktar × Birim fiyat); ${paymentSummary(expenseLinePlanned(line), Object.keys(lc?.monthly ?? {}).length, line.currency, (v) => fmt(v))}` : 'Planlanan tutar (Miktar × Birim fiyat)'}>
         <span className="amt">{fmt(lc?.planned)}</span>
       </C>
       <C w={cols.dist} cls="c-dist">

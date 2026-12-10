@@ -3,15 +3,16 @@ import type { Distribution, ExpenseLine, LaborLine, Project } from '../types';
 import { CURRENCIES } from '../types';
 import { monthLabel } from '../lib/dates';
 import { getNode } from '../lib/tree';
-import { CURVE_LABEL, effectiveRate } from '../lib/calc';
+import { CURVE_LABEL, effectiveRate, expenseLinePlanned } from '../lib/calc';
 import { lineSpanKey } from '../lib/schedule';
-import { METHODS, METHOD_LABEL, methodOf, setDistributionMethod, type DistMethod } from '../lib/expenses';
+import { LABOR_METHODS, METHODS, METHOD_LABEL, methodOf, paymentSummary, setDistributionMethod, type DistMethod } from '../lib/expenses';
 import { useStore } from '../store';
 import { DistributionEditor } from './DistributionEditor';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
 
 export function distLabel(d: Distribution, n?: number): string {
   if (d.mode === 'task') return 'Task süresine göre';
+  if (d.mode === 'periodic') return `${d.every} ayda bir ödeme${n ? ` (${n} ödeme)` : ''}`;
   if (d.mode === 'even') return d.start === d.end ? `${monthLabel(d.start)}` : `Eşit: ${monthLabel(d.start)} – ${monthLabel(d.end)}`;
   if (d.mode === 'curve') return CURVE_LABEL[d.curve] + (d.start && d.end ? `: ${monthLabel(d.start)} – ${monthLabel(d.end)}` : '');
   const k = n ?? Object.keys(d.values).length;
@@ -51,6 +52,7 @@ export function DistButton(props: { line: LaborLine | ExpenseLine; kind: 'labor'
         <DistributionEditor
           title={props.title}
           planned={lc.planned}
+          payment={props.kind === 'expense' ? expenseLinePlanned(props.line as ExpenseLine) : undefined}
           currency={lc.currency}
           ownerId={lineSpanKey(cost.schedule, props.line)}
           distribution={props.line.distribution}
@@ -86,20 +88,27 @@ export function DistCell({ line, kind, title }: { line: LaborLine | ExpenseLine;
   const off = Math.abs(lc.distributed - lc.planned) > 0.01;
   const save = (distribution: Distribution) =>
     update((p) => (kind === 'labor' ? { ...p, laborLines: p.laborLines.map((x) => (x.id === line.id ? { ...x, distribution } : x)) } : { ...p, expenseLines: p.expenseLines.map((x) => (x.id === line.id ? { ...x, distribution } : x)) }));
+  const periodic = line.distribution.mode === 'periodic';
+  const nPay = Object.keys(lc.monthly).length;
   const pick = (v: string) => {
     update((p) => setDistributionMethod(p, [line.id], v as DistMethod, cost));
-    if (v === 'manual' || v === 'custom') setOpen(true);
+    if (v === 'manual' || v === 'custom' || v === 'periodic') setOpen(true);
   };
   return (
     <>
-      <SelectCell value={methodOf(line.distribution)} options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))} onChange={pick} />
+      <SelectCell value={methodOf(line.distribution)} options={(kind === 'expense' ? METHODS : LABOR_METHODS).map((m) => ({ value: m, label: METHOD_LABEL[m] }))} onChange={pick} />
+      {periodic && (
+        <span className="muted dist-pay" title={paymentSummary(expenseLinePlanned(line as ExpenseLine), nPay, lc.currency, (v) => fmt(v))}>
+          ↻ {line.distribution.mode === 'periodic' ? `${line.distribution.every} ay · ${nPay}×` : ''}
+        </span>
+      )}
       <span className="dist-spark" title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : 'Aylık dağılım önizlemesi'}>
         <Spark values={cost.months.map((m) => lc.monthly[m] ?? 0)} />
       </span>
       <button className={`link ${off ? 'warn' : ''}`} onClick={() => setOpen(true)} title={off ? `Dağıtılan ${fmt(lc.distributed)} ≠ plan ${fmt(lc.planned)}` : `Aylara dağıtım takvimini aç — ${distLabel(line.distribution, Object.keys(lc.monthly).length)}`}>
         {off ? '⚠' : '📅'}
       </button>
-      {open && <DistributionEditor title={title} planned={lc.planned} currency={lc.currency} ownerId={lineSpanKey(cost.schedule, line)} distribution={line.distribution} onSave={save} onClose={() => setOpen(false)} />}
+      {open && <DistributionEditor title={title} planned={lc.planned} payment={kind === 'expense' ? expenseLinePlanned(line as ExpenseLine) : undefined} currency={lc.currency} ownerId={lineSpanKey(cost.schedule, line)} distribution={line.distribution} onSave={save} onClose={() => setOpen(false)} />}
     </>
   );
 }

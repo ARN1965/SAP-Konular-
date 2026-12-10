@@ -241,6 +241,24 @@
 .c-dist .link {
   flex: none;
 }
+.c-dist .dist-pay {
+  flex: none;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+.dist-pay {
+  font-size: 11px;
+}
+.periodic-box {
+  margin: 8px 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line, #d6dbe3);
+  border-radius: 6px;
+  background: #f8fafc;
+}
+.periodic-sum {
+  margin: 4px 0;
+}
 .c-cur .ro,
 .c-unit .ro {
   color: var(--muted);

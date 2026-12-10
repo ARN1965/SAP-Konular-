@@ -1,5 +1,5 @@
 import type { Currency, CurveKind, Distribution, ExpenseLine, LaborLine, Project, Resource, YearMonth } from '../types';
-import { isWorkday, monthsBetween, toDayNum, ymOf } from './dates';
+import { addMonths, isWorkday, monthsBetween, toDayNum, ymOf } from './dates';
 import { ancestorIds, rootNode } from './tree';
 import { computeSchedule, lineSpanKey, type Span } from './schedule';
 import { fxRate, hasMonthlyFx } from './fx';
@@ -105,6 +105,7 @@ export function effectiveRate(p: Project, r: Resource | undefined): { rate: numb
 }
 
 export function distributionMonths(p: Project, d: Distribution, ownerId: string, schedule: Map<string, Span>): YearMonth[] {
+  if (d.mode === 'periodic') return periodicMonths(p, d, ownerId, schedule);
   if (d.mode === 'even') {
     return d.end >= d.start ? monthsBetween(d.start, d.end) : [d.start];
   }
@@ -121,6 +122,26 @@ export function curveMonthWeights(d: Extract<Distribution, { mode: 'curve' }>, m
   return d.curve === 'custom' ? months.map((m) => Math.max(0, d.weights?.[m] ?? 0)) : curveWeights(d.curve, months.length);
 }
 
+/** Periyodik (abonelik) ödeme ayları: ilk ödeme ayından itibaren her `every` ayda bir; en az bir ödeme vardır. */
+export function periodicMonths(p: Project, d: Extract<Distribution, { mode: 'periodic' }>, ownerId: string, schedule: Map<string, Span>): YearMonth[] {
+  const sp = schedule.get(ownerId) ?? schedule.get(rootNode(p)?.id ?? '');
+  const first = d.start ?? (sp ? ymOf(sp.start) : ymOf(p.startDate));
+  const last = d.end ?? (sp ? ymOf(sp.end) : first);
+  const every = Math.max(1, Math.round(d.every) || 1);
+  const out: YearMonth[] = [first];
+  if (d.count !== undefined) {
+    for (let i = 1; i < Math.max(1, Math.round(d.count)) && i < 600; i++) out.push(addMonths(first, i * every));
+    return out;
+  }
+  for (let i = 1; i < 600; i++) {
+    const m = addMonths(first, i * every);
+    if (m > last) break;
+    out.push(m);
+  }
+  return out;
+}
+
+/** `planned` periyodik modda TEK ödeme tutarıdır: her ödeme ayına bu tutar yazılır. */
 export function distributeLine(p: Project, d: Distribution, ownerId: string, planned: number, schedule: Map<string, Span>): Record<YearMonth, number> {
   if (d.mode === 'manual') {
     const out: Record<YearMonth, number> = {};
@@ -128,6 +149,7 @@ export function distributeLine(p: Project, d: Distribution, ownerId: string, pla
     return out;
   }
   const months = distributionMonths(p, d, ownerId, schedule);
+  if (d.mode === 'periodic') return Object.fromEntries(months.map((m) => [m, planned]));
   const parts = d.mode === 'curve' ? weightedSplit(planned, curveMonthWeights(d, months)) : evenSplit(planned, months.length);
   const out: Record<YearMonth, number> = {};
   months.forEach((m, i) => (out[m] = parts[i]));
@@ -193,9 +215,10 @@ export function computeCosts(p: Project): CostResult {
     add({ id: l.id, kind: 'labor', ownerId: l.ownerId, currency, planned, monthly, distributed: sum(monthly), rate, outside: outsideTask(l.distribution, l.ownerId, monthly), ...weightInfo(l.distribution, l.ownerId) });
   }
   for (const l of p.expenseLines) {
-    const planned = expenseLinePlanned(l);
+    const payment = expenseLinePlanned(l);
     const key = lineSpanKey(schedule, l);
-    const monthly = distributeLine(p, l.distribution, key, planned, schedule);
+    const monthly = distributeLine(p, l.distribution, key, payment, schedule);
+    const planned = l.distribution.mode === 'periodic' ? payment * Object.keys(monthly).length : payment;
     add({ id: l.id, kind: 'expense', ownerId: l.ownerId, currency: l.currency, planned, monthly, distributed: sum(monthly), outside: outsideTask(l.distribution, key, monthly), ...weightInfo(l.distribution, key) });
   }
   const set = new Set<YearMonth>();

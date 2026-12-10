@@ -13,9 +13,12 @@ export type CurveKind = 'front' | 'back' | 'bell' | 's' | 'custom';
  * Aylara dağıtım: görev tarihlerine göre otomatik (eşit), seçilen aralığa eşit, eğri ile (ağırlıklı)
  * ya da elle aylık tutarlar. 'curve' için start/end yoksa task/WBS tarih aralığı izlenir;
  * 'custom' eğride weights ay bazında yüzde ağırlıklardır (toplam 100 olmalı, değilse oranlanır).
+ * 'periodic' (yalnız masraf): her `every` ayda bir ÖDEME yapılır; her ödeme = miktar × birim fiyat. start yoksa
+ * task/WBS başlangıç ayı, end yoksa task/WBS bitiş ayı izlenir; count varsa tam o sayıda ödeme yapılır (1 = tek seferlik).
  */
 export type Distribution =
   | { mode: 'task' }
+  | { mode: 'periodic'; every: number; start?: YearMonth; end?: YearMonth; count?: number }
   | { mode: 'even'; start: YearMonth; end: YearMonth }
   | { mode: 'curve'; curve: CurveKind; start?: YearMonth; end?: YearMonth; weights?: Record<YearMonth, number> }
   | { mode: 'manual'; values: Record<YearMonth, number> };

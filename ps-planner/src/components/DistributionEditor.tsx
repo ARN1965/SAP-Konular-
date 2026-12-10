@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { CurveKind, Distribution, YearMonth } from '../types';
 import { CURVE_LABEL, curveWeights, distributeLine, percentsOf, distributionMonths, evenSplit } from '../lib/calc';
+import { paymentSummary } from '../lib/expenses';
 import { addMonths, monthLabel, monthsBetween, ymOf } from '../lib/dates';
 import { useStore } from '../store';
 import { Btn, Modal, NumCell, fmt } from './ui';
@@ -8,6 +9,8 @@ import { Btn, Modal, NumCell, fmt } from './ui';
 interface Props {
   title: string;
   planned: number;
+  /** Yalnız masraf satırları: miktar × birim fiyat. Periyodik (abonelik) dağıtımda her ödemenin tutarı. */
+  payment?: number;
   currency: string;
   ownerId: string;
   distribution: Distribution;
@@ -15,10 +18,16 @@ interface Props {
   onClose: () => void;
 }
 
+const EVERY_PRESETS = [1, 3, 6, 12];
+
 export function DistributionEditor(props: Props) {
   const { project, cost } = useStore();
-  const { planned, currency, ownerId } = props;
-  const current = useMemo(() => distributeLine(project, props.distribution, ownerId, planned, cost.schedule), [project, props.distribution, ownerId, planned, cost.schedule]);
+  const { planned, currency, ownerId, payment } = props;
+  const canPeriodic = payment !== undefined;
+  const current = useMemo(
+    () => distributeLine(project, props.distribution, ownerId, props.distribution.mode === 'periodic' ? (payment ?? planned) : planned, cost.schedule),
+    [project, props.distribution, ownerId, planned, payment, cost.schedule],
+  );
   const curMonths = Object.keys(current).sort();
   const defStart = curMonths[0] ?? ymOf(project.startDate);
   const defEnd = curMonths[curMonths.length - 1] ?? defStart;
@@ -28,6 +37,12 @@ export function DistributionEditor(props: Props) {
   const [start, setStart] = useState<YearMonth>(rangeOf?.start ?? defStart);
   const [end, setEnd] = useState<YearMonth>(rangeOf?.end ?? defEnd);
   const curDist = props.distribution.mode === 'curve' ? props.distribution : undefined;
+  const perDist = props.distribution.mode === 'periodic' ? props.distribution : undefined;
+  const [every, setEvery] = useState<number>(perDist?.every ?? 12);
+  const [followStart, setFollowStart] = useState<boolean>(perDist ? !perDist.start : true);
+  const [payStart, setPayStart] = useState<YearMonth>(perDist?.start ?? defStart);
+  const [countMode, setCountMode] = useState<'end' | 'n'>(perDist?.count !== undefined ? 'n' : 'end');
+  const [count, setCount] = useState<number>(perDist?.count ?? 1);
   const [curve, setCurve] = useState<CurveKind>(curDist?.curve ?? 'bell');
   const [ownRange, setOwnRange] = useState<boolean>(!!(curDist?.start && curDist?.end));
   const [weights, setWeights] = useState<Record<YearMonth, number>>(curDist?.weights ? { ...curDist.weights } : {});
@@ -37,16 +52,19 @@ export function DistributionEditor(props: Props) {
   const draft: Distribution =
     mode === 'task'
       ? { mode: 'task' }
-      : mode === 'even'
-        ? { mode: 'even', start, end: endFix }
-        : mode === 'curve'
-          ? { mode: 'curve', curve, ...(ownRange ? { start, end: endFix } : {}), ...(curve === 'custom' ? { weights } : {}) }
-          : { mode: 'manual', values: manual };
+      : mode === 'periodic'
+        ? { mode: 'periodic', every: Math.max(1, Math.round(every) || 1), ...(followStart ? {} : { start: payStart }), ...(countMode === 'n' ? { count: Math.max(1, Math.round(count) || 1) } : {}) }
+        : mode === 'even'
+          ? { mode: 'even', start, end: endFix }
+          : mode === 'curve'
+            ? { mode: 'curve', curve, ...(ownRange ? { start, end: endFix } : {}), ...(curve === 'custom' ? { weights } : {}) }
+            : { mode: 'manual', values: manual };
   const curveMonths = mode === 'curve' ? distributionMonths(project, draft, ownerId, cost.schedule) : [];
   const weightSum = curveMonths.reduce((a, m) => a + (weights[m] ?? 0), 0);
-  const result = distributeLine(project, draft, ownerId, planned, cost.schedule);
+  const result = distributeLine(project, draft, ownerId, mode === 'periodic' ? (payment ?? planned) : planned, cost.schedule);
   const total = Object.values(result).reduce((a, b) => a + b, 0);
-  const diff = Math.round((total - planned) * 100) / 100;
+  const diff = mode === 'periodic' ? 0 : Math.round((total - planned) * 100) / 100;
+  const payMonths = Object.keys(result).length;
 
   const manualMonths = monthsBetween(start, endFix);
 
@@ -88,7 +106,11 @@ export function DistributionEditor(props: Props) {
       }
     >
       <p className="muted">
-        Planlanan tutar: <b>{fmt(planned)} {currency}</b>
+        {mode === 'periodic' && payment !== undefined ? (
+          <>Her ödeme (miktar × birim fiyat): <b>{fmt(payment)} {currency}</b></>
+        ) : (
+          <>Planlanan tutar: <b>{fmt(planned)} {currency}</b></>
+        )}
       </p>
       <div className="radio-col">
         <label>
@@ -100,10 +122,64 @@ export function DistributionEditor(props: Props) {
         <label>
           <input type="radio" checked={mode === 'curve'} onChange={() => setMode('curve')} /> Eğri ile dağıt (ön/arka yüklü, çan, S, özel yüzdeler)
         </label>
+        {canPeriodic && (
+          <label>
+            <input type="radio" checked={mode === 'periodic'} onChange={() => setMode('periodic')} /> Periyodik / yinelenen ödeme (abonelik, yıllık lisans…)
+          </label>
+        )}
         <label>
           <input type="radio" checked={mode === 'manual'} onChange={() => setMode('manual')} /> Aylık tutarları elle gireceğim
         </label>
       </div>
+      {mode === 'periodic' && (
+        <div className="periodic-box" data-testid="periodic-box">
+          <div className="row-gap" style={{ margin: '8px 0' }}>
+            <label>
+              Her{' '}
+              <select
+                value={EVERY_PRESETS.includes(every) ? String(every) : 'x'}
+                onChange={(e) => setEvery(e.target.value === 'x' ? (EVERY_PRESETS.includes(every) ? 2 : every) : Number(e.target.value))}
+                aria-label="Ödeme periyodu"
+              >
+                {EVERY_PRESETS.map((n) => (
+                  <option key={n} value={n}>
+                    {n === 1 ? 'ay' : n === 12 ? '12 ayda (yıllık)' : `${n} ayda`}
+                  </option>
+                ))}
+                <option value="x">Başka…</option>
+              </select>
+            </label>
+            {!EVERY_PRESETS.includes(every) && (
+              <label>
+                <input type="number" min={1} max={120} value={every} style={{ width: 60 }} onChange={(e) => setEvery(Math.max(1, Math.round(Number(e.target.value) || 1)))} aria-label="Ödeme periyodu (ay)" /> ayda bir
+              </label>
+            )}
+            <Btn onClick={() => { setCountMode('n'); setCount(1); }}>Tek seferlik</Btn>
+          </div>
+          <div className="row-gap" style={{ margin: '8px 0' }}>
+            <label>
+              <input type="checkbox" checked={followStart} onChange={(e) => setFollowStart(e.target.checked)} /> İlk ödeme task/WBS başlangıç ayında (tarih değişince izler)
+            </label>
+            {!followStart && (
+              <label>
+                İlk ödeme ayı <input type="month" value={payStart} onChange={(e) => e.target.value && setPayStart(e.target.value)} />
+              </label>
+            )}
+          </div>
+          <div className="row-gap" style={{ margin: '8px 0' }}>
+            <label>
+              <input type="radio" checked={countMode === 'end'} onChange={() => setCountMode('end')} /> Task/WBS bitişine kadar
+            </label>
+            <label>
+              <input type="radio" checked={countMode === 'n'} onChange={() => setCountMode('n')} /> Sabit ödeme sayısı
+            </label>
+            {countMode === 'n' && <input type="number" min={1} max={600} value={count} style={{ width: 60 }} onChange={(e) => setCount(Math.max(1, Math.round(Number(e.target.value) || 1)))} aria-label="Ödeme sayısı" />}
+          </div>
+          <p className="periodic-sum" data-testid="periodic-sum">
+            <b>{paymentSummary(payment ?? 0, payMonths, currency, fmt)}</b>
+          </p>
+        </div>
+      )}
       {mode === 'curve' && (
         <div className="row-gap" style={{ margin: '8px 0' }}>
           <label>

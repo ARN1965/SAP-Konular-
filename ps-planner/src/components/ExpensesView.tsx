@@ -3,12 +3,12 @@ import { CURRENCIES } from '../types';
 import { useStore } from '../store';
 import { addMonths, formatDateTR, monthLabel } from '../lib/dates';
 import { addExpenseLine, canMoveLine, deleteLine, ensureExpenseType, extendMonthRange, moveLine, moveLineTo, updateExpenseLine } from '../lib/lines';
-import { EXP_COL, METHODS, METHOD_LABEL, expenseAmount, methodOf, pasteExpenseGrid, setDistributionMethod, setExpenseAmount, type DistMethod } from '../lib/expenses';
+import { EXP_COL, METHODS, METHOD_LABEL, expenseAmount, expenseTotal, methodOf, pasteExpenseGrid, paymentCount, paymentSummary, setDistributionMethod, setExpenseAmount, type DistMethod } from '../lib/expenses';
 import { APPR_LABEL, expenseMatchesApproval, hiddenByApproval, type ApprView } from '../lib/costView';
 import { flatten, uid } from '../lib/tree';
 import { lineSpanKey } from '../lib/schedule';
 import type { Project } from '../types';
-import { DistButton, Spark, nodePath } from './shared';
+import { DistButton, Spark, distLabel, nodePath } from './shared';
 import { useGridNav } from './gridNav';
 import { usePref } from './resize';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
@@ -87,7 +87,7 @@ function ExpensesViewInner({ projectKey }: { projectKey: string }) {
 
   const setAmount = (id: string, v: number) => {
     const l = project.expenseLines.find((x) => x.id === id);
-    update((p) => setExpenseAmount(p, id, v));
+    update((p) => setExpenseAmount(p, id, v, l ? paymentCount(l, cost) : 1));
     if (l?.distribution.mode === 'manual') notify('Bu satırın aylık tutarları elle girilmiş: tutar değişince otomatik yeniden dağıtılmaz. Yeniden dağıtmak için bir dağıtım yöntemi seçin.');
   };
 
@@ -102,7 +102,7 @@ function ExpensesViewInner({ projectKey }: { projectKey: string }) {
   for (const l of lines) {
     const lc = cost.lines.get(l.id);
     const t = totals.get(l.currency) ?? { planned: 0, distributed: 0, monthly: {} };
-    t.planned += expenseAmount(l);
+    t.planned += expenseTotal(l, cost);
     t.distributed += lc?.distributed ?? 0;
     for (const [m, v] of Object.entries(lc?.monthly ?? {})) t.monthly[m] = (t.monthly[m] ?? 0) + v;
     totals.set(l.currency, t);
@@ -188,7 +188,8 @@ function ExpensesViewInner({ projectKey }: { projectKey: string }) {
             {lines.map((l) => {
               const lc = cost.lines.get(l.id);
               const sp = cost.schedule.get(lineSpanKey(cost.schedule, l));
-              const diff = Math.round(((lc?.distributed ?? 0) - expenseAmount(l)) * 100) / 100;
+              const diff = Math.round(((lc?.distributed ?? 0) - expenseTotal(l, cost)) * 100) / 100;
+              const periodic = l.distribution.mode === 'periodic';
               const wOff = lc?.weightSum !== undefined && Math.abs(lc.weightSum - 100) > 0.005;
               return (
                 <tr key={l.id} className={`line-row ${checked.has(l.id) ? 'sel' : ''}`}>
@@ -245,17 +246,29 @@ function ExpensesViewInner({ projectKey }: { projectKey: string }) {
                     <SelectCell value={l.currency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} onChange={(v) => update((p) => updateExpenseLine(p, l.id, { currency: v }))} />
                   </td>
                   <td style={{ minWidth: 100 }}>
-                    <NumCell value={expenseAmount(l)} min={0} title="Toplam tutar: girerseniz birim fiyat buna göre hesaplanır" onCommit={(v) => setAmount(l.id, v)} />
+                    <NumCell
+                      value={expenseTotal(l, cost)}
+                      min={0}
+                      title={periodic ? paymentSummary(expenseAmount(l), paymentCount(l, cost), l.currency, (v) => fmt(v)) + ' — toplamı girerseniz birim fiyat ödeme sayısına bölünür' : 'Toplam tutar: girerseniz birim fiyat buna göre hesaplanır'}
+                      onCommit={(v) => setAmount(l.id, v)}
+                    />
                   </td>
                   <td style={{ minWidth: 210 }}>
                     <div className="row-gap" style={{ gap: 2, flexWrap: 'nowrap' }}>
                       <SelectCell
                         value={methodOf(l.distribution)}
                         options={METHODS.map((m) => ({ value: m, label: METHOD_LABEL[m] }))}
-                        onChange={(v) => update((p) => setDistributionMethod(p, [l.id], v as DistMethod, cost))}
+                        onChange={(v) => {
+                          update((p) => setDistributionMethod(p, [l.id], v as DistMethod, cost));
+                        }}
                       />
                       <DistButton line={l} kind="expense" title={`${l.name || 'Masraf satırı'} — aylara dağıtım`} compact />
                     </div>
+                    {periodic && (
+                      <div className="muted dist-pay" title={paymentSummary(expenseAmount(l), paymentCount(l, cost), l.currency, (v) => fmt(v))}>
+                        {distLabel(l.distribution, paymentCount(l, cost))} · her ödeme {fmt(expenseAmount(l))}
+                      </div>
+                    )}
                   </td>
                   <td className="muted" style={{ padding: '1px 6px' }}>
                     <Spark values={months.map((m) => lc?.monthly[m] ?? 0)} />
