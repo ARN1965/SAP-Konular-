@@ -76,7 +76,7 @@ export const DEP_LABEL: Record<DependencyType, string> = {
 };
 
 /** Öncülün konumuna göre ardıl task'ın en erken başlayabileceği gün (tüm bağımlılık türleri + gecikme/öne alma). */
-export function earliestStart(d: Pick<Dependency, 'type' | 'lag'>, predStart: string, predDuration: number, succDuration: number, cal: Calendar): string {
+export function earliestStart(d: Pick<Dependency, 'type' | 'lag'>, predStart: string, predDuration: number, succDuration: number, cal: Calendar, predMilestone = false): string {
   const lag = d.lag || 0;
   const predEnd = endDate(predStart, predDuration, cal);
   switch (d.type ?? 'FS') {
@@ -87,7 +87,8 @@ export function earliestStart(d: Pick<Dependency, 'type' | 'lag'>, predStart: st
     case 'SF':
       return startFromEnd(addWorkdays(predStart, lag, cal), succDuration, cal);
     default:
-      return addWorkdays(predEnd, 1 + lag, cal);
+      // MS Project'te milestone süresizdir: bitişi kendi günüdür
+      return predMilestone ? addWorkdays(predStart, lag, cal) : addWorkdays(predEnd, 1 + lag, cal);
   }
 }
 
@@ -96,7 +97,9 @@ export function isViolated(p: Project, d: Dependency): boolean {
   const a = p.nodes.find((n) => n.id === d.from);
   const b = p.nodes.find((n) => n.id === d.to);
   if (!a || !b || a.kind !== 'task' || b.kind !== 'task') return false;
-  return b.start < earliestStart(d, a.start, a.durationDays, b.durationDays, p.calendar);
+  const min = earliestStart(d, a.start, a.durationDays, b.durationDays, p.calendar, !!a.milestone);
+  // MS Project saat bazında planlar (görev günün ortasında bitebilir); gün bazlı modelde 1 iş günü tolerans tanınır.
+  return b.start < (p.source ? addWorkdays(min, -1, p.calendar) : min);
 }
 
 /** Bağımlılıkları (FS/SS/FF/SF + gecikme) uygular: ardıl task'lar gerekirse ileri kaydırılır. */
@@ -126,7 +129,7 @@ export function applyDependencies(p: Project): Project {
     for (const d of deps) {
       if (d.to !== id) continue;
       const pred = tasks.get(d.from)!;
-      const earliest = earliestStart(d, starts.get(d.from)!, pred.durationDays, me.durationDays, p.calendar);
+      const earliest = earliestStart(d, starts.get(d.from)!, pred.durationDays, me.durationDays, p.calendar, !!pred.milestone);
       if (start < earliest) start = earliest;
     }
     start = normalizeStart(start, p.calendar);

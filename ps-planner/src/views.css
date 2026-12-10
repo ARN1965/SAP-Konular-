@@ -199,3 +199,13 @@ table.tstable input.cell.ts-sug::placeholder,
 svg.spark rect {
   fill: var(--accent, #2f6fd6);
 }
+
+.proj-select { max-width: 340px; min-width: 180px; padding: 3px 6px; border-radius: 6px; border: 1px solid #30363d; background: #21262d; color: #e6edf3; font-size: 13px; }
+.link-btn { background: none; border: 0; padding: 0; color: #0969da; cursor: pointer; font: inherit; font-weight: 600; text-align: left; }
+.link-btn:hover { text-decoration: underline; }
+tr.cur-proj td { background: #ddf4ff; }
+.proj-list { overflow-x: auto; margin-bottom: 12px; }
+.dropzone { border: 2px dashed #afb8c1; border-radius: 8px; padding: 18px; text-align: center; cursor: pointer; background: #f6f8fa; }
+.dropzone.over, .dropzone:hover { border-color: #0969da; background: #ddf4ff; }
+.badge.unapproved { background: #ffe8cc; color: #9a4a00; border: 1px solid #ed7d31; }
+tr.unapproved-row td { background: #fff1e3; }

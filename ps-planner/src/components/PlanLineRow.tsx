@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus } from '../types';
+import type { ExpenseLine, LaborLine, Milestone, MilestoneStatus, PlanNode } from '../types';
+import { setBudgetApproved, type ApprovalCount } from '../lib/approval';
 import { CURRENCIES } from '../types';
 import { effectiveRate, nodeTotals } from '../lib/calc';
 import type { ColWidths } from './planCols';
@@ -19,6 +20,31 @@ interface Common {
   cols: ColWidths;
 }
 
+/** Bütçe onayı hücresi: task'ta Onaylı/Onaysız seçilir; WBS'te alt task'ların onaysız sayısı gösterilir. */
+export function BudgetCell({ node, counts }: { node: PlanNode; counts: Map<string, ApprovalCount> }) {
+  const { update } = useStore();
+  if (node.kind === 'task') {
+    return (
+      <SelectCell
+        className={node.budgetApproved === false ? 'bud-un' : ''}
+        value={node.budgetApproved === false ? 'no' : 'yes'}
+        options={[
+          { value: 'yes', label: 'Onaylı' },
+          { value: 'no', label: 'Onaysız' },
+        ]}
+        onChange={(v) => update((p) => setBudgetApproved(p, [node.id], v === 'yes'))}
+      />
+    );
+  }
+  const c = counts.get(node.id);
+  if (!c || !c.unapproved) return null;
+  return (
+    <span className={`badge unapproved ${c.unapproved >= c.tasks ? '' : 'part'}`} title={`${c.tasks} task'ın ${c.unapproved} tanesi bütçesi onaylanmamış`}>
+      {c.unapproved}/{c.tasks} onaysız
+    </span>
+  );
+}
+
 /** Genişliği 0 olan (gizli) sütunun hücresi çizilmez. */
 function C({ w, cls, title, children }: { w: number; cls?: string; title?: string; children?: ReactNode }) {
   if (w <= 0) return null;
@@ -35,6 +61,8 @@ function EmptyPlanCells({ cols }: { cols: ColWidths }) {
     <>
       <C w={cols.pct} cls="c-pct" />
       <C w={cols.pred} cls="c-pred" />
+      <C w={cols.bud} cls="c-bud" />
+      <C w={cols.faz} cls="c-faz" />
     </>
   );
 }

@@ -2,3 +2,4 @@ node_modules
 dist
 .npmrc
 *.tmp.mjs
+tools/mpp/araclar

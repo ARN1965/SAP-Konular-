@@ -4,7 +4,7 @@ import { CURRENCIES, type Project } from '../types';
 import { METHODS, METHOD_LABEL, type DistMethod } from '../lib/expenses';
 import { CATEGORIES, CATEGORY_LABEL, isActive, type FilterKey, type PlanFilter, type RowCategory } from '../lib/planFilter';
 
-export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'cur' | 'amt' | 'dist';
+export type FilterCol = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'bud' | 'faz' | 'code' | 'work' | 'cur' | 'amt' | 'dist';
 
 /** Hangi filtre alanları hangi sütun başlığından yönetilir. */
 export const COL_FILTER_KEYS: Record<FilterCol, FilterKey[]> = {
@@ -15,6 +15,8 @@ export const COL_FILTER_KEYS: Record<FilterCol, FilterKey[]> = {
   end: ['end'],
   pct: ['pct'],
   pred: ['pred'],
+  bud: ['approval'],
+  faz: ['phases'],
   code: ['laborTypes', 'code'],
   work: ['work'],
   cur: ['currencies'],
@@ -27,6 +29,12 @@ export const colActive = (f: PlanFilter, c: FilterCol) => COL_FILTER_KEYS[c].som
 const num = (s: string): number | undefined => {
   const v = parseFloat(s.replace(',', '.'));
   return Number.isFinite(v) ? v : undefined;
+};
+
+const phaseList = (p: Project) => {
+  const set = new Set<string>();
+  for (const n of p.nodes) if (n.kind === 'task') set.add(n.phase ?? '');
+  return [...set].sort((a, b) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b, 'tr', { numeric: true }))).map((v) => ({ id: v, label: v || '(faz yok)' }));
 };
 
 function toggle<T>(arr: T[] | undefined, v: T, on: boolean): T[] | undefined {
@@ -137,6 +145,8 @@ export function FilterMenu({
     end: 'Bitiş filtresi',
     pct: '% tamamlanma filtresi',
     pred: 'Öncül filtresi',
+    bud: 'Bütçe onayı filtresi',
+    faz: 'Faz filtresi',
     code: 'Kod / Tür filtresi',
     work: 'Work (sa) filtresi',
     cur: 'Para birimi filtresi',
@@ -180,7 +190,9 @@ export function FilterMenu({
       {col === 'end' && dates('end')}
       {col === 'dur' && range('dur', 'Süre')}
       {col === 'pct' && range('pct', '%')}
-      {col === 'pred' && (
+      {col === 'bud' && <Checks<'approved' | 'unapproved'> items={[{ id: 'approved', label: 'Onaylı' }, { id: 'unapproved', label: 'Onaysız (turuncu)' }]} value={filter.approval} onChange={(v) => set({ approval: v })} />}
+      {col === 'faz' && <Checks items={phaseList(project)} value={filter.phases} onChange={(v) => set({ phases: v })} />}
+  {col === 'pred' && (
         <div className="flt-checks">
           {([undefined, 'has', 'none'] as const).map((v) => (
             <label key={v ?? 'all'}>

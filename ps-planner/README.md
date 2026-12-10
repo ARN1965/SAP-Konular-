@@ -154,6 +154,16 @@ Plan tablosunda **WBS / Task, Tip, Başlangıç, Süre, Bitiş, %, Öncül, Kod 
 - Tablo olmayan eski dosyalar eski sabit kurla aynen çalışır. Proje başlangıcını kaydırınca kur ayları da kayar. Ana para birimi değişince tablo yeniden hesaplanır (tahmin parametreleri silinir).
 - **Excel/JSON**: "Kurlar" sayfası (Para Birimi | Ay | Kur) ve Ayarlar sayfasındaki "Kur tahmini <PB>" satırları (parametreler) gidiş-dönüşte korunur.
 
+## Çoklu proje ve MS Project (TBS) içe aktarma
+
+- **Projeler** sekmesi: birden fazla proje tutulur (aç, çoğalt, yeniden adlandır, sil, içe aktar, yeni boş proje). Üstteki **proje listesinden** de seçilir; her proje ayrı otomatik kaydedilir, seçili proje hatırlanır. Doğrudan bağlantı: adres çubuğuna `#proje=Proje Adı` eklenir (satırdaki **Bağlantı** düğmesi kopyalar). Eski tek proje kaybolmadan "ilk proje" olarak taşınır. İlk açılışta **TBS Dijitalleşme Projesi-V2** hazır yüklü gelir.
+- **MS Project XML (.xml / MSPDI)** Projeler sekmesine sürükle-bırak ile **yeni proje** olarak içe aktarılır (tarayıcıda, kurulumsuz). MS Project'te *Dosya → Farklı Kaydet → XML Biçimi*.
+- **.mpp** doğrudan tarayıcıda okunamaz. İki yol: (1) MS Project'te XML olarak kaydedip yükleyin; (2) `tools/mpp/mpp-donustur.bat` dosyasının üzerine .mpp'yi sürükleyin (ilk çalışmada taşınabilir Java + MPXJ indirir, ~2 dk, internet gerekir); yanında oluşan .xml'i yükleyin. Bu araç, .mpp'deki **turuncu çubuk biçimini** de XML'e işler.
+- Korunanlar: görev hiyerarşisi (özet görev → WBS, alt görev → task), WBS kodu, tarihler, süre, % tamamlanma, milestone (◆), **tüm bağımlılıklar** (öncül/ardıl, FS/SS/FF/SF, gecikme/öne alma gün olarak), kısıtlar, kaynaklar ve atamalar (**Work = efor saat**, ücret 0; atanmamış efor "Atanmamış" satırında), **Faz** (FAZ I–IV).
+- **Gantt**: bağımlılıklar MS Project gibi dirsekli oklarla çizilir (**Oklar** düğmesiyle aç/kapat; bir task seçilince öncül/ardılları mavi vurgulanır; tarih çakışması kırmızı kesikli), **Sığdır** tüm projeyi ekrana sığdırır, özet çubuklar ayrı renktedir.
+- **Turuncu = bütçesi onaylanmayan**: task'ın **Bütçe** sütunu/filtresi, **Onaysız yap / Onaylı yap** düğmeleri (çoklu seçimle) ile işaretlenir. Turuncu bilgi MSPDI XML'inde bulunmaz (yalnız .mpp çubuk biçiminde); bu yüzden: XML'de **Flag1** (veya takma adı "Bütçe/Onay" içeren bir Flag) = Evet ise otomatik onaysız yorumlanır; yoksa aynı başlıklı bir proje listede varsa (TBS) işaret oradan taşınır; aksi halde Bütçe sütunundan işaretleyin. TBS için dosyadaki 10 açık turuncu görev (UID 48, 49, 59, 90–95, 103) işaretlidir; varsayılan stilli bazı görevler (70, 71, 99, 100, 133–135) turuncu olabilir, gerekirse elle düzeltin. **Maliyet özeti**nde Work/maliyetin onaylı–onaysız ayrımı görünür; Bütçe ve Faz Excel/JSON'a yazılır.
+- **Toplu ücret** (Kaynaklar sekmesi): kaynak bazında saatlik ücreti bir kez girin, tüm Work satırlarına yansır.
+
 ## Excel düzeni
 
 Dışa aktarılan ilk sayfa ekteki dosyayla aynı sütunlara sahiptir:
@@ -177,7 +187,7 @@ Node.js 20+ gerekir (yalnızca geliştirme için; kullanıcıların Node'a ihtiy
 ```bash
 npm install
 npm run dev        # geliştirme sunucusu
-npm test           # 119 birim testi (dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri, Plan sütun modeli/filtreleri)
+npm test           # 142 birim testi (MS Project XML içe aktarma, çoklu proje, onay/turuncu, toplu ücret, dağıtım eğrileri/yuvarlama, masraf yapıştırma, maliyet, aylık dağıtım, ağaç, 4 bağımlılık türü + gecikme, döngü, satır tarihi mirası, WBS özeti, Excel/JSON gidiş-dönüş, aylık kur tahmini, sütun filtreleri, WBS altı masraf satırı tarihleri, Plan sütun modeli/filtreleri)
 npm run build      # tip kontrolü + tek dosyalık derleme (dist/index.html) ve PS-Planlayici.html güncellemesi
 ```
 

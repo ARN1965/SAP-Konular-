@@ -4,6 +4,7 @@ import { workdaysBetween } from './dates';
 import { lineSpanKey } from './schedule';
 import type { PlanRow } from './planRows';
 import { methodOf, type DistMethod } from './expenses';
+import { approvalCounts, type ApprovalCount } from './approval';
 
 /** "Tip" sütunu filtresi için satır kategorileri. */
 export type RowCategory = 'wbs' | 'labor-task' | 'expense-task' | 'labor-line' | 'expense-line' | 'milestone';
@@ -36,6 +37,10 @@ export interface PlanFilter {
   dur?: NumRange;
   pct?: NumRange;
   pred?: 'has' | 'none';
+  /** Bütçe onayı: onaylı / onaysız (turuncu) / karma (alt task'larında ikisi de olan WBS). */
+  approval?: ('approved' | 'unapproved')[];
+  /** Faz sütunu (MS Project 'Proje Fazı' alanı): seçilen fazlar. */
+  phases?: string[];
   currencies?: string[];
   resources?: string[];
   laborTypes?: string[];
@@ -84,7 +89,7 @@ const inDate = (v: string | undefined, r?: DateRange) => {
 const norm = (s: string) => s.toLocaleLowerCase('tr-TR');
 
 /** Tek satırın tüm sütun filtrelerine uyup uymadığı (üst WBS bağlamı burada dikkate alınmaz). */
-export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilter): boolean {
+export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilter, approval: Map<string, ApprovalCount> = approvalCounts(p)): boolean {
   const cat = rowCategory(r);
   if (isActive(f, 'types') && !f.types!.includes(cat)) return false;
 
@@ -95,6 +100,8 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
   let laborTypeId: string | undefined;
   let warn = false;
   let pred = false;
+  let unapproved = false;
+  let phase = '';
   let progress: number | undefined;
   let work: number | undefined;
   let amount: number | undefined;
@@ -105,15 +112,23 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
     span = cost.schedule.get(n.id);
     text = `${n.kind === 'wbs' ? n.code : ''} ${n.name}`;
     pred = p.dependencies.some((d) => d.to === n.id);
+    phase = n.kind === 'task' ? (n.phase ?? '') : '';
+    unapproved = (approval.get(n.id)?.unapproved ?? 0) > 0;
     progress = n.kind === 'task' ? n.progress : span?.progress;
     if (hasRange(f.amt)) amount = nodeTotals(p, cost, n.id).planned;
   } else if (r.type === 'milestone') {
     span = { start: r.line.date, end: r.line.date };
+    unapproved = (approval.get(r.ownerId)?.unapproved ?? 0) > 0;
+    const ownerNode = p.nodes.find((x) => x.id === r.ownerId);
+    phase = ownerNode && ownerNode.kind === 'task' ? (ownerNode.phase ?? '') : '';
     text = r.line.name;
     currency = r.line.currency;
     amount = r.line.amount;
   } else {
     span = cost.schedule.get(lineSpanKey(cost.schedule, { id: r.line.id, ownerId: r.ownerId }));
+    unapproved = (approval.get(r.ownerId)?.unapproved ?? 0) > 0;
+    const ownerNode = p.nodes.find((x) => x.id === r.ownerId);
+    phase = ownerNode && ownerNode.kind === 'task' ? (ownerNode.phase ?? '') : '';
     progress = cost.schedule.get(r.ownerId)?.progress;
     const lc = cost.lines.get(r.line.id);
     warn = !!lc?.outside;
@@ -146,6 +161,8 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
   }
   if (hasRange(f.pct) && !inNum(progress === undefined ? undefined : Math.round(progress), f.pct)) return false;
   if (f.pred && (f.pred === 'has') !== pred) return false;
+  if (isActive(f, 'phases') && !f.phases!.includes(phase)) return false;
+  if (isActive(f, 'approval') && !f.approval!.includes(unapproved ? 'unapproved' : 'approved')) return false;
   if (isActive(f, 'currencies') && !(currency && f.currencies!.includes(currency))) return false;
   if (isActive(f, 'resources') && !(resourceId && f.resources!.includes(resourceId))) return false;
   if (isActive(f, 'laborTypes') && !(laborTypeId && f.laborTypes!.includes(laborTypeId))) return false;
@@ -160,6 +177,7 @@ export function rowMatches(p: Project, cost: CostResult, r: PlanRow, f: PlanFilt
 export function filterRows(p: Project, cost: CostResult, rows: PlanRow[], f: PlanFilter): PlanRow[] {
   if (activeCount(f) === 0) return rows;
   const parent = new Map(p.nodes.map((n) => [n.id, n.parentId] as const));
+  const approval = approvalCounts(p);
   const keep = new Set<string>();
   const keepWithAncestors = (id: string | null) => {
     while (id && !keep.has(id)) {
@@ -168,7 +186,7 @@ export function filterRows(p: Project, cost: CostResult, rows: PlanRow[], f: Pla
     }
   };
   for (const r of rows) {
-    if (!rowMatches(p, cost, r, f)) continue;
+    if (!rowMatches(p, cost, r, f, approval)) continue;
     keep.add(r.key);
     keepWithAncestors(r.type === 'node' ? r.node.parentId : r.ownerId);
   }

@@ -1,7 +1,7 @@
 /** Plan tablosu sütunları: ilk yedisi plan alanları, sonrakiler (EXTRA_KEYS) personel/masraf/milestone satırlarının alanlarıdır. */
-export type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'code' | 'work' | 'qty' | 'unit' | 'price' | 'cur' | 'amt' | 'dist' | 'act';
+export type ColKey = 'name' | 'type' | 'start' | 'dur' | 'end' | 'pct' | 'pred' | 'bud' | 'faz' | 'code' | 'work' | 'qty' | 'unit' | 'price' | 'cur' | 'amt' | 'dist' | 'act';
 
-export const PLAN_KEYS: ColKey[] = ['name', 'type', 'start', 'dur', 'end', 'pct', 'pred'];
+export const PLAN_KEYS: ColKey[] = ['name', 'type', 'start', 'dur', 'end', 'pct', 'pred', 'bud', 'faz'];
 export const EXTRA_KEYS: ColKey[] = ['code', 'work', 'qty', 'unit', 'price', 'cur', 'amt', 'dist', 'act'];
 export const ALL_KEYS: ColKey[] = [...PLAN_KEYS, ...EXTRA_KEYS];
 
@@ -13,6 +13,8 @@ export const DEFAULT_COLS: Record<ColKey, number> = {
   end: 108,
   pct: 48,
   pred: 170,
+  bud: 76,
+  faz: 78,
   code: 112,
   work: 72,
   qty: 72,
@@ -31,6 +33,8 @@ export const MIN_COL: Record<ColKey, number> = {
   end: 90,
   pct: 40,
   pred: 60,
+  bud: 60,
+  faz: 54,
   code: 70,
   work: 54,
   qty: 54,
@@ -51,6 +55,8 @@ export const COL_LABEL: Record<ColKey, string> = {
   end: 'Bitiş',
   pct: '%',
   pred: 'Öncül',
+  bud: 'B\u00fct\u00e7e',
+  faz: 'Faz',
   code: 'Kod / Tür',
   work: 'Work (sa)',
   qty: 'Miktar',

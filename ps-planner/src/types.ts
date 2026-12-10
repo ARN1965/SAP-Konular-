@@ -66,6 +66,16 @@ export interface TaskNode extends NodeBase {
   collapsed?: boolean;
   /** Task Timesheet ekranından eklendi (rozet göstermek için). */
   fromTimesheet?: boolean;
+  /** Zamanlama milestone'u (süresi 0, ◆ ile gösterilir; MS Project'ten gelir). Süre alanı 1 gün tutulur. */
+  milestone?: boolean;
+  /** false = bütçesi onaylanmamış kalem (turuncu gösterilir). Yoksa onaylı kabul edilir. */
+  budgetApproved?: boolean;
+  /** MS Project'ten gelen proje fazı (FAZ I..IV) ve açıklama. */
+  phase?: string;
+  note?: string;
+  /** MS Project WBS kodu (örn. 1.1.6.1) ve görev kısıtı (MSO, SNET ... + tarih); bilgi amaçlı korunur. */
+  wbsCode?: string;
+  constraint?: { type: string; date?: ISODate };
 }
 
 export type PlanNode = WbsNode | TaskNode;
@@ -189,6 +199,8 @@ export interface Project {
   holidays?: ISODate[];
   /** Excel aylık sütun aralığı (içe aktarılan başlıklar). */
   monthRange?: { start: YearMonth; end: YearMonth };
+  /** MS Project'ten içe aktarıldıysa kaynak bilgisi (bilgi amaçlı). */
+  source?: { kind: 'msproject'; title: string; importedAt: string; tasks: number; links: number };
 }
 
 export const CURRENCIES = ['TRY', 'USD', 'EUR', 'GBP'];

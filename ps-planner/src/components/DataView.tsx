@@ -64,6 +64,10 @@ export function DataView() {
           <p className="muted">Dışa aktarılan dosyada ayrıca "Plan" (tarih/süre/ilerleme), "Bağımlılıklar", "İşçilik Türleri", "Kaynaklar", "Masraf Çeşitleri" ve "Ayarlar" sayfaları (timesheet kaydı varsa ayrıca "Timesheet" ve "Timesheet Ayarları") bulunur; böylece dosya tam bir gidiş-dönüş yapabilir. İçe aktarmada bu sayfalar yoksa (ör. SAP'tan gelen dosya) tarihler aylık dağılımdan tahmin edilir.</p>
         </div>
         <div className="card">
+          <h3 style={{ marginTop: 0 }}>MS Project (.xml / .mpp)</h3>
+          <p className="muted">MS Project dosyaları <b>Projeler</b> sekmesinden yeni bir proje olarak içe aktarılır (MS Project'te Dosya → Farklı Kaydet → XML ya da paketteki <code>mpp-donustur.bat</code> ile .mpp → XML).</p>
+        </div>
+        <div className="card">
           <h3 style={{ marginTop: 0 }}>Proje dosyası (JSON)</h3>
           <p className="muted">Projenin tamamını (tüm ayarlarıyla) tek dosyaya kaydeder; yedekleme ve taşıma için en güvenli yoldur.</p>
           <div className="row-gap">

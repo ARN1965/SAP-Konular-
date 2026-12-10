@@ -908,3 +908,138 @@ tr.dep-violated td {
   display: inline-block;
   width: 10px;
 }
+/* MS Project: bütçesi onaylanmayan (turuncu) kalemler ve görev milestone'ları */
+.g-bar.unapproved,
+.g-bar.labor.unapproved {
+  background: #f8b27d;
+  border: 1px solid #ed7d31;
+}
+.g-bar.unapproved .g-fill {
+  background: #c2571a;
+}
+.g-sum.unapproved,
+.g-sum.unapproved .g-sum-l,
+.g-sum.unapproved .g-sum-r {
+  background: #c2571a;
+  border-top-color: #c2571a;
+}
+.g-sum.unapproved .g-sum-fill {
+  background: #ed7d31;
+}
+.g-lbar.labor.unapproved {
+  background: #ffe8cc;
+  border: 1px solid #ed7d31;
+}
+.p-row.unapproved {
+  background: #fff1e3;
+  box-shadow: inset 3px 0 0 #ed7d31;
+}
+.p-row.unapproved.sel {
+  background: #ffe0c2;
+}
+.badge.unapproved {
+  background: #ed7d31;
+  color: #fff;
+  border-radius: 8px;
+  padding: 1px 7px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.badge.unapproved.part {
+  background: #ffe8cc;
+  color: #9a3f0a;
+  border: 1px solid #ed7d31;
+}
+select.cell.bud-un {
+  color: #c2571a;
+  font-weight: 600;
+}
+.c-bud {
+  flex: none;
+  overflow: hidden;
+}
+.p-row .c-bud {
+  padding: 0 4px;
+  display: flex;
+  align-items: center;
+}
+.c-bud select {
+  width: 100%;
+}
+.c-faz {
+  flex: none;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.p-row .c-faz {
+  padding: 0 6px;
+  display: flex;
+  align-items: center;
+  font-size: 11px;
+  color: #4a5a6e;
+}
+.g-pm {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  z-index: 4;
+  cursor: grab;
+  user-select: none;
+}
+.g-pm::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 12px;
+  height: 12px;
+  background: #0f172a;
+  transform: rotate(45deg) scale(0.9);
+}
+.g-pm.unapproved::before {
+  background: #ed7d31;
+  border: 1px solid #9a3f0a;
+}
+.g-pm.sel::before {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.g-pm .g-ms-t {
+  left: 20px;
+}
+.g-pm:hover .g-link,
+.g-pm.sel .g-link {
+  opacity: 1;
+}
+.g-legend {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 11.5px;
+  color: #475569;
+}
+.g-legend i {
+  display: inline-block;
+  width: 14px;
+  height: 9px;
+  border-radius: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
+}
+.g-legend i.ok {
+  background: #93c5fd;
+  border: 1px solid #3b82f6;
+}
+.g-legend i.un {
+  background: #f8b27d;
+  border: 1px solid #ed7d31;
+}
+.g-legend i.sum {
+  background: #334155;
+}
+.g-legend i.pm {
+  width: 9px;
+  height: 9px;
+  background: #0f172a;
+  transform: rotate(45deg);
+}

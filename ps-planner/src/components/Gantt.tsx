@@ -9,6 +9,7 @@ import { MS_STATUS_LABEL } from '../lib/revenue';
 import { fmt } from './ui';
 import { DepPopover } from './DepEditor';
 import type { PlanRow } from '../lib/planRows';
+import { approvalCounts, approvalState } from '../lib/approval';
 
 export type Zoom = 'day' | 'week' | 'month';
 export const ROW_H = 30;
@@ -90,9 +91,19 @@ function headerCells(range: Range, zoom: Zoom, ppd: number) {
   return { top, bottom };
 }
 
-export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
+/** Aralığa sığan en ince zaman ölçeği (gün > hafta > ay). */
+export function bestZoom(days: number, availPx: number): Zoom {
+  if (days * PX_PER_DAY.day <= availPx) return 'day';
+  if (days * PX_PER_DAY.week <= availPx) return 'week';
+  return 'month';
+}
+
+export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range; arrows?: boolean }) {
   const { project, cost, selectedId, selectedLineId, select, selectLine, begin, live, update, notify } = useStore();
   const { rows, zoom, range } = props;
+  const arrowsOn = props.arrows !== false;
+  const approval = useMemo(() => approvalCounts(project), [project]);
+  const unap = (id: string) => approvalState(approval, id) === 'unapproved';
   const ppd = PX_PER_DAY[zoom];
   const width = range.days * ppd;
   const drag = useRef<Drag | null>(null);
@@ -196,9 +207,12 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
       const ym = y2 + (y1 < y2 ? -ROW_H / 2 : ROW_H / 2);
       const t1 = x2 + (toEnd ? 8 : -8);
       const path = simple ? `M${x1},${y1} H${s1} V${y2} H${x2}` : `M${x1},${y1} H${s1} V${ym} H${t1} V${y2} H${x2}`;
-      return { id: d.id, path, bad: !project.autoSchedule && isViolated(project, d), title: `${DEP_LABEL[t]}${d.lag ? `, ${d.lag > 0 ? '+' : ''}${d.lag} gün` : ''}` };
+      return { id: d.id, from: d.from, to: d.to, path, bad: !project.autoSchedule && isViolated(project, d), title: `${DEP_LABEL[t]}${d.lag ? `, ${d.lag > 0 ? '+' : ''}${d.lag} gün` : ''}` };
     })
-    .filter(Boolean) as { id: string; path: string; bad: boolean; title: string }[];
+    .filter(Boolean) as { id: string; from: string; to: string; path: string; bad: boolean; title: string }[];
+  const related = (d: { from: string; to: string }) => !!selectedId && !selectedLineId && (d.from === selectedId || d.to === selectedId);
+  const hasSel = deps.some(related);
+  const shownDeps = arrowsOn ? deps : deps.filter(related);
   const gridLines =
     zoom === 'day' ? hdr.bottom.filter((c) => c.weekend) : hdr.top;
 
@@ -244,11 +258,12 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
               </marker>
             ))}
           </defs>
-          {deps.map((d) => {
-            const sel = depPop?.id === d.id;
+          {shownDeps.map((d) => {
+            const rel = related(d);
+            const sel = depPop?.id === d.id || rel;
             const col = sel ? '#1f6feb' : d.bad ? '#dc2626' : '#5b6b7e';
             return (
-              <g key={d.id} className="g-dep">
+              <g key={d.id} className="g-dep" opacity={hasSel && !rel ? 0.35 : 1}>
                 <path d={d.path} fill="none" stroke={col} strokeWidth={sel ? 2 : 1.2} strokeDasharray={d.bad ? '4 3' : undefined} markerEnd={`url(#${sel ? 'arr-sel' : d.bad ? 'arr-bad' : 'arr'})`} />
                 <path
                   className="g-dep-hit"
@@ -278,10 +293,26 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
           const n = r.node;
           if (n.kind === 'wbs') {
             return (
-              <div key={n.id} className={`g-sum ${selectedId === n.id ? 'sel' : ''}`} style={{ left, width: w, top: barY(i) + 9 }} title={`${n.code} ${n.name} — %${Math.round(sp.progress)}`} onMouseDown={() => select(n.id)}>
+              <div key={n.id} className={`g-sum ${unap(n.id) ? 'unapproved' : ''} ${selectedId === n.id ? 'sel' : ''}`} style={{ left, width: w, top: barY(i) + 9 }} title={`${n.code} ${n.name} — %${Math.round(sp.progress)}`} onMouseDown={() => select(n.id)}>
                 <div className="g-sum-fill" style={{ width: `${sp.progress}%` }} />
                 <span className="g-sum-l" />
                 <span className="g-sum-r" />
+              </div>
+            );
+          }
+          if (n.milestone) {
+            return (
+              <div
+                key={n.id}
+                data-task-id={n.id}
+                className={`g-pm ${unap(n.id) ? 'unapproved' : ''} ${selectedId === n.id ? 'sel' : ''} ${hover?.id === n.id ? 'drop-' + hover.side : ''}`}
+                style={{ left: left + ppd / 2 - 8, top: barY(i) + 7 }}
+                title={`${n.name} (milestone)\n${sp.start}`}
+                onMouseDown={(e) => startDrag(e, n, 'move')}
+              >
+                <span className="g-link r" title="Bağımlılık oluştur" onMouseDown={(e) => startLink(e, n, 'end')} />
+                <span className="g-link l" title="Bağımlılık oluştur" onMouseDown={(e) => startLink(e, n, 'start')} />
+                <span className="g-ms-t">{n.name}</span>
               </div>
             );
           }
@@ -289,7 +320,7 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
             <div
               key={n.id}
               data-task-id={n.id}
-              className={`g-bar ${n.taskType} ${selectedId === n.id ? 'sel' : ''} ${hover?.id === n.id ? 'drop-' + hover.side : ''}`}
+              className={`g-bar ${n.taskType} ${unap(n.id) ? 'unapproved' : ''} ${selectedId === n.id ? 'sel' : ''} ${hover?.id === n.id ? 'drop-' + hover.side : ''}`}
               style={{ left, width: w, top: barY(i) + 6 }}
               title={`${n.name}\n${sp.start} → ${sp.end}  (${n.durationDays} gün, %${n.progress})`}
               onMouseDown={(e) => startDrag(e, n, 'move')}
@@ -336,7 +367,7 @@ export function Gantt(props: { rows: PlanRow[]; zoom: Zoom; range: Range }) {
             return (
               <div
                 key={r.key}
-                className={`g-lbar labor ${selectedLineId === l.id ? 'sel' : ''}`}
+                className={`g-lbar labor ${unap(r.ownerId) ? 'unapproved' : ''} ${selectedLineId === l.id ? 'sel' : ''}`}
                 style={{ left, width: w, top }}
                 title={`${label}\n${sp.start} → ${sp.end} (task tarihlerini izler, burada değiştirilemez)\nGerçekleşen: ${fmt(act, 1)} sa (%${Math.round(pct)})`}
                 onMouseDown={() => selectLine(l.id, r.ownerId)}

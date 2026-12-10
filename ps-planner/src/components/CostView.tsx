@@ -8,6 +8,7 @@ import { monthLabel } from '../lib/dates';
 import { rebaseFx } from '../lib/fx';
 import { computeRevenue } from '../lib/revenue';
 import { FxPanel } from './FxPanel';
+import { ApprovalSummary } from './ApprovalSummary';
 import { NumCell, SelectCell, fmt, fmtZ } from './ui';
 
 export function CostView() {
@@ -109,6 +110,8 @@ export function CostView() {
           ))}
         </div>
       </div>
+
+      <ApprovalSummary />
 
       <h3>WBS bazında roll-up ({base})</h3>
       <table className="grid">

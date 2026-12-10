@@ -22,12 +22,14 @@ import { endDate, workdaysBetween, normalizeStart } from '../lib/dates';
 import { addExpenseLine, addLaborLine, canMoveLine, deleteLine, moveLine, moveLineTo, type LineKind } from '../lib/lines';
 import { nodeRows, planRows, type PlanRow } from '../lib/planRows';
 import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
-import { Gantt, HEAD_H, ROW_H, computeRange, type Zoom } from './Gantt';
+import { approvalCounts, approvalState, setBudgetApproved } from '../lib/approval';
+import { Gantt, HEAD_H, ROW_H, bestZoom, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
 import { PredCell } from './DepEditor';
 import { ExpenseCells, LaborCells, MilestoneCells, NodeAmountCells } from './PlanLineRow';
 import { addMilestone, canMoveMilestone, deleteMilestone, moveMilestone } from '../lib/revenue';
 import { clamp, trackDrag, usePref } from './resize';
+import { BudgetCell } from './PlanLineRow';
 import { FilterMenu, colActive, type FilterCol } from './PlanFilterMenu';
 import { EMPTY_FILTER, activeCount, filterRows, type PlanFilter } from '../lib/planFilter';
 import { COL_HINT, COL_LABEL, DEFAULT_COLS, EXTRA_KEYS, MIN_COL, effectiveCols, migrateLegacyCols, tableWidth, type ColKey, type ColVisibility } from './planCols';
@@ -35,7 +37,7 @@ import { COL_HINT, COL_LABEL, DEFAULT_COLS, EXTRA_KEYS, MIN_COL, effectiveCols, 
 type DropPos = 'before' | 'after' | 'inside';
 
 const LEGACY_KEY = 'ps-planner:v1:ui:plan-cols2';
-const EXTRA_CLS: Record<ColKey, string> = { name: 'c-name', type: 'c-type', start: 'c-date', dur: 'c-dur', end: 'c-date', pct: 'c-pct', pred: 'c-pred', code: 'c-code', work: 'c-num', qty: 'c-num', unit: 'c-unit', price: 'c-num', cur: 'c-cur', amt: 'c-amt', dist: 'c-dist', act: 'c-act' };
+const EXTRA_CLS: Record<ColKey, string> = { name: 'c-name', type: 'c-type', start: 'c-date', dur: 'c-dur', end: 'c-date', pct: 'c-pct', pred: 'c-pred', bud: 'c-bud', faz: 'c-faz', code: 'c-code', work: 'c-num', qty: 'c-num', unit: 'c-unit', price: 'c-num', cur: 'c-cur', amt: 'c-amt', dist: 'c-dist', act: 'c-act' };
 const MIN_PANE = 240;
 const MIN_GANTT = 300;
 const FILTERABLE: ColKey[] = ['code', 'work', 'cur', 'amt', 'dist'];
@@ -44,6 +46,7 @@ export function PlanView() {
   const { project, cost, selectedId, selectedLineId, select, selectLine, update, notify } = s;
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
+  const [showArrows, setShowArrows] = usePref<boolean>('plan-arrows', true);
   const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
   const [storedCols, setCols] = usePref<Record<ColKey, number>>('plan-cols3', migrateLegacyCols(localStorage.getItem(LEGACY_KEY)));
   const [vis, setVis] = usePref<ColVisibility>('plan-col-vis2', {});
@@ -126,6 +129,17 @@ export function PlanView() {
     [project, cost, showLines, filter, filtering],
   );
   const range = useMemo(() => computeRange(rows, cost.schedule, zoom), [rows, cost.schedule, zoom]);
+  const fitZoom = () => {
+    const span = computeRange(rows, cost.schedule, 'week').days;
+    setZoom(bestZoom(span, Math.max(MIN_GANTT, splitW - paneW)));
+  };
+  // Proje değişince zaman ölçeği proje aralığına sığacak şekilde seçilir.
+  useEffect(() => {
+    if (splitW > 0) fitZoom();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.currentId, splitW > 0]);
+  const approval = useMemo(() => approvalCounts(project), [project]);
+  const isUn = (id: string) => approvalState(approval, id) === 'unapproved';
   const root = rootNode(project)!;
   const sel = getNode(project, selectedId);
   const selLine = useMemo(() => {
@@ -395,6 +409,12 @@ export function PlanView() {
         <Btn active={showLines} onClick={() => setShowLines(!showLines)} title="Task'ların altındaki personel ve masraf satırlarını gösterir/gizler">
           Alt satırlar
         </Btn>
+        <Btn onClick={() => sel && update((p) => setBudgetApproved(p, [sel.id], false))} disabled={!sel || !!selLine} title="Seçili task'ı (WBS ise altındaki tüm task'ları) bütçesi onaylanmamış (turuncu) olarak işaretler">
+          Onaysız yap
+        </Btn>
+        <Btn onClick={() => sel && update((p) => setBudgetApproved(p, [sel.id], true))} disabled={!sel || !!selLine} title="Seçili task'ı (WBS ise altındaki tüm task'ları) bütçesi onaylı olarak işaretler">
+          Onaylı yap
+        </Btn>
         <Btn onClick={() => update((p) => resetCodes(p))} title="Elle girilen WBS kodlarını otomatik numaraya (1.1, 1.2…) çevirir">
           Kodları otomatik yap
         </Btn>
@@ -403,6 +423,18 @@ export function PlanView() {
           <input type="checkbox" checked={project.autoSchedule} onChange={(e) => update((p) => ({ ...p, autoSchedule: e.target.checked }))} /> Bağımlılıkları otomatik uygula
         </label>
         <span className="spacer" />
+        <span className="g-legend" title="Gantt renk açıklaması">
+          <span><i className="ok" />Onaylı</span>
+          <span><i className="un" />Bütçesi onaysız</span>
+          <span><i className="sum" />Özet (WBS)</span>
+          <span><i className="pm" />Milestone</span>
+        </span>
+        <Btn active={showArrows} onClick={() => setShowArrows(!showArrows)} title="Bağımlılık oklarını gösterir/gizler (gizliyken seçili task'ın öncül/ardıl okları yine görünür)">
+          Oklar
+        </Btn>
+        <Btn onClick={fitZoom} title="Zaman ölçeğini projenin tüm tarih aralığı görünecek şekilde ayarlar">
+          Sığdır
+        </Btn>
         <div className="seg">
           {(['day', 'week', 'month'] as Zoom[]).map((z) => (
             <Btn key={z} active={zoom === z} onClick={() => setZoom(z)}>
@@ -474,6 +506,16 @@ export function PlanView() {
                 {fb('pred', 'Öncül')}
                 {rz('pred')}
               </div>
+              <div className={`c-bud ${hc('bud')}`} style={colStyle('bud')} title="Bütçe onayı: onaysız kalemler (MS Project'te turuncu) turuncu gösterilir">
+                Bütçe
+                {fb('bud', 'Bütçe')}
+                {rz('bud')}
+              </div>
+              <div className={`c-faz ${hc('faz')}`} style={colStyle('faz')} title="Proje fazı (MS Project 'Proje Fazı' alanı)">
+                Faz
+                {fb('faz', 'Faz')}
+                {rz('faz')}
+              </div>
               {EXTRA_KEYS.filter((k) => eff[k] > 0).map((k) => (
                 <div key={k} className={`${EXTRA_CLS[k]} ${FILTERABLE.includes(k) ? hc(k as FilterCol) : ''}`} style={colStyle(k)} title={COL_HINT[k]}>
                   {COL_LABEL[k]}
@@ -494,7 +536,7 @@ export function PlanView() {
               return (
                 <div
                   key={n.id}
-                  className={`p-row ${n.kind} ${isSel ? 'sel' : ''} ${dz ? `drop-${dz}` : ''} ${dragId === n.id ? 'dragging' : ''}`}
+                  className={`p-row ${n.kind} ${isUn(n.id) ? 'unapproved' : ''} ${isSel ? 'sel' : ''} ${dz ? `drop-${dz}` : ''} ${dragId === n.id ? 'dragging' : ''}`}
                   style={{ height: ROW_H }}
                   onMouseDown={() => select(n.id)}
                   onDragOver={(e) => {
@@ -601,6 +643,12 @@ export function PlanView() {
                   <div className="c-pred" style={colStyle('pred')}>
                     {n.kind === 'task' ? <PredCell taskId={n.id} /> : <span className="ro" title="WBS tarihleri alt task'lardan otomatik hesaplanır">↑ otomatik</span>}
                   </div>
+                  <div className="c-bud" style={colStyle('bud')}>
+                    <BudgetCell node={n} counts={approval} />
+                  </div>
+                  <div className="c-faz" style={colStyle('faz')} title={n.kind === 'task' ? n.phase : undefined}>
+                    {n.kind === 'task' ? n.phase ?? '' : ''}
+                  </div>
                   <NodeAmountCells nodeId={n.id} cols={eff} />
                 </div>
               );
@@ -608,7 +656,7 @@ export function PlanView() {
             </div>
             </div>
           </div>
-          <Gantt rows={rows} zoom={zoom} range={range} />
+          <Gantt rows={rows} zoom={zoom} range={range} arrows={showArrows} />
         </div>
       </div>
       {showDetail && (

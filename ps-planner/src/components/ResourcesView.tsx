@@ -5,6 +5,7 @@ import { computeLoad, effectiveRate } from '../lib/calc';
 import { CURRENCIES } from '../types';
 import { fromDayNum, isWorkday, monthShort, toDayNum } from '../lib/dates';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
+import { PLACEHOLDER_RESOURCE, applyBulkRate, workByResource } from '../lib/wages';
 
 interface Bucket {
   label: string;
@@ -38,6 +39,72 @@ function makeBuckets(min: number, max: number, mode: 'week' | 'month'): Bucket[]
     }
   }
   return out;
+}
+
+/** Toplu ücret girişi: ücretler bir kez girilince kaynağa bağlı tüm Work satırlarına (ve maliyete) yansır. */
+function BulkWagePanel() {
+  const { project, update } = useStore();
+  const [rate, setRate] = useState<number | undefined>(undefined);
+  const [scope, setScope] = useState<'zero' | 'all'>('zero');
+  const work = useMemo(() => workByResource(project), [project]);
+  const real = project.resources.filter((r) => r.id !== PLACEHOLDER_RESOURCE);
+  const zero = real.filter((r) => effectiveRate(project, r).rate <= 0);
+  if (!real.length) return null;
+  return (
+    <>
+      <h3>Toplu ücret girişi</h3>
+      <p className="muted">
+        Saatlik ücret kaynak bazında girilir ve o kaynağa atanmış tüm Work satırlarına yansır. Şu an ücreti girilmemiş kaynak: <b>{zero.length}</b> / {real.length}.
+      </p>
+      <div className="row-gap">
+        <label>
+          Saatlik ücret{' '}
+          <span style={{ display: 'inline-block', width: 110 }}>
+            <NumCell value={rate} min={0} onCommit={(v) => setRate(v)} />
+          </span>
+        </label>
+        <SelectCell
+          value={scope}
+          options={[
+            { value: 'zero', label: 'Yalnız ücreti girilmemişlere' },
+            { value: 'all', label: 'Tüm kaynaklara' },
+          ]}
+          onChange={(v) => setScope(v as 'zero' | 'all')}
+        />
+        <Btn kind="primary" disabled={!rate} onClick={() => update((p) => applyBulkRate(p, { rate: rate ?? 0, onlyZero: scope === 'zero' }))}>
+          Uygula
+        </Btn>
+      </div>
+      <table className="grid" style={{ marginTop: 8 }}>
+        <thead>
+          <tr>
+            <th>Kaynak</th>
+            <th className="num">Work (saat)</th>
+            <th className="num">Satır</th>
+            <th className="num">Saatlik ücret</th>
+            <th className="num">Tutar</th>
+          </tr>
+        </thead>
+        <tbody>
+          {real.map((r) => {
+            const w = work.get(r.id);
+            const er = effectiveRate(project, r).rate;
+            return (
+              <tr key={r.id}>
+                <td>{r.name}</td>
+                <td className="num">{fmt(w?.hours ?? 0, 1)}</td>
+                <td className="num">{w?.lines ?? 0}</td>
+                <td style={{ width: 130 }}>
+                  <NumCell value={er || undefined} min={0} onCommit={(v) => update((p) => applyBulkRate(p, { rate: v, resourceIds: [r.id] }))} />
+                </td>
+                <td className="num">{fmt((w?.hours ?? 0) * er)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </>
+  );
 }
 
 export function ResourcesView() {
@@ -94,6 +161,8 @@ export function ResourcesView() {
       <div style={{ marginTop: 6 }}>
         <Btn onClick={() => update((p) => ({ ...p, laborTypes: [...p.laborTypes, { id: uid('lt'), code: `P${p.laborTypes.length + 1}`, name: 'Yeni işçilik türü', hourlyRate: 0, currency: p.baseCurrency }] }))}>+ İşçilik türü ekle</Btn>
       </div>
+
+      <BulkWagePanel />
 
       <h3>Personel</h3>
       <table className="grid">

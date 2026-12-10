@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { ApprovalSummary } from './ApprovalSummary';
 import { useStore } from '../store';
 import { flatten, rootNode } from '../lib/tree';
 import { CURRENCIES } from '../types';
@@ -258,6 +259,8 @@ export function RevenueView() {
           </tbody>
         </table>
       </div>
+
+      <ApprovalSummary />
 
       <h3>Gelir – maliyet karşılaştırması ({base})</h3>
       <RevenueChart series={cur} />

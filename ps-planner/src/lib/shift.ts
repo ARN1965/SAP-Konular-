@@ -45,7 +45,7 @@ export function shiftProject(p: Project, newStart: ISODate): Project {
   const next: Project = {
     ...p,
     startDate: newStart,
-    nodes: p.nodes.map((n) => (n.kind === 'task' ? { ...n, start: normalizeStart(moveDay(n.start), p.calendar) } : n)),
+    nodes: p.nodes.map((n) => (n.kind === 'task' ? { ...n, start: normalizeStart(moveDay(n.start), p.calendar), ...(n.constraint?.date ? { constraint: { ...n.constraint, date: moveDay(n.constraint.date) } } : {}) } : n)),
     laborLines: p.laborLines.map((l) => ({ ...l, distribution: shiftDistribution(l.distribution, months) })),
     expenseLines: p.expenseLines.map((l) => ({
       ...l,

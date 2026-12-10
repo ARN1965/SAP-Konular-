@@ -9,8 +9,10 @@ import { CostView } from './components/CostView';
 import { RevenueView } from './components/RevenueView';
 import { PsTableView } from './components/PsTableView';
 import { DataView } from './components/DataView';
+import { ProjectsView } from './components/ProjectsView';
 
 const TABS: { id: Tab; label: string }[] = [
+  { id: 'projeler', label: 'Projeler' },
   { id: 'plan', label: 'Plan (WBS + Gantt)' },
   { id: 'kaynak', label: 'Kaynaklar' },
   { id: 'masraf', label: 'Masraflar' },
@@ -41,9 +43,13 @@ export function App() {
         <>
           <div className="topbar">
             <span className="brand">PS Planlayıcı</span>
-            <span className="proj" title={s.project.name}>
-              {s.project.code} · {s.project.name}
-            </span>
+            <select className="proj-select" aria-label="Proje seç" value={s.currentId} onChange={(e) => s.switchProject(e.target.value)} title="Proje seç">
+              {s.projects.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
             <span className="spacer" />
             <span className="saved">{saved ? `Otomatik kaydedildi ${saved}` : ''}</span>
             <Btn onClick={s.undo} disabled={!s.canUndo} title="Geri al (Ctrl+Z)">
@@ -63,6 +69,7 @@ export function App() {
         </>
       )}
       <div className="main">
+        {s.tab === 'projeler' && <ProjectsView />}
         {s.tab === 'plan' && <PlanView />}
         {s.tab === 'kaynak' && <ResourcesView />}
         {s.tab === 'masraf' && <ExpensesView />}

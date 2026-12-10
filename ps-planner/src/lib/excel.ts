@@ -245,7 +245,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
     }
   };
 
-  const planRows: Cell[][] = [['WBS kodu', 'Task adı', 'Başlangıç', 'Süre (iş günü)', 'İlerleme %', 'Task tipi', 'Kaynak']];
+  const planRows: Cell[][] = [['WBS kodu', 'Task adı', 'Başlangıç', 'Süre (iş günü)', 'İlerleme %', 'Task tipi', 'Kaynak', 'Bütçe onayı', 'Milestone', 'Faz', 'Not']];
   const walk = (parentId: string | null) => {
     for (const n of idx.get(parentId) ?? []) {
       if (n.kind === 'wbs') {
@@ -266,7 +266,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
         const wc = wbsCodeOf(n.parentId ?? '');
         const key = planKey(wc, n.name);
         planKeys.set(n.id, key);
-        planRows.push([wc, n.name, n.start, n.durationDays, n.progress, n.taskType === 'expense' ? 'Masraf' : 'İşçilik', n.fromTimesheet ? 'Timesheet' : '']);
+        planRows.push([wc, n.name, n.start, n.durationDays, n.progress, n.taskType === 'expense' ? 'Masraf' : 'İşçilik', n.fromTimesheet ? 'Timesheet' : '', n.budgetApproved === false ? 'Onaysız' : '', n.milestone ? 'Evet' : '', n.phase ?? '', n.note ?? '']);
       }
     }
   };
@@ -281,7 +281,7 @@ export function exportToWorkbook(p: Project): XLSX.WorkBook {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, SHEET_MAIN);
 
-  XLSX.utils.book_append_sheet(wb, sheetFromRows(planRows, [14, 32, 12, 14, 11, 10, 10]), SHEET_PLAN);
+  XLSX.utils.book_append_sheet(wb, sheetFromRows(planRows, [14, 32, 12, 14, 11, 10, 10, 12, 10, 18, 30]), SHEET_PLAN);
 
   const depRows: Cell[][] = [['Öncül WBS', 'Öncül task', 'Ardıl WBS', 'Ardıl task', 'Gecikme (gün)', 'Tür (FS/SS/FF/SF)']];
   for (const d of p.dependencies) {
@@ -727,6 +727,10 @@ export function importFromXlsx(data: ArrayBuffer | Uint8Array, fallbackName = '�
       n.durationDays = Math.max(1, Math.round(num(plan[3]) ?? 1));
       n.progress = Math.min(100, Math.max(0, num(plan[4]) ?? 0));
       if (trKey(plan[6]) === 'timesheet') n.fromTimesheet = true;
+      if (trKey(plan[7]) === 'onaysiz') n.budgetApproved = false;
+      if (trKey(plan[8]) === 'evet') n.milestone = true;
+      if (str(plan[9])) n.phase = str(plan[9]);
+      if (str(plan[10])) n.note = str(plan[10]);
     } else {
       n.start = normalizeStart(sorted.length ? firstOfMonth(sorted[0]) : cursor, p.calendar);
       const lineDur = p.laborLines.find((l) => l.ownerId === n.id && l.sapDuration !== undefined)?.sapDuration;
