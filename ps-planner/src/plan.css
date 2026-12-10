@@ -1115,3 +1115,55 @@ select.cell.bud-un {
   color: var(--muted);
   white-space: nowrap;
 }
+.pdf-dlg {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 13px;
+}
+.pdf-row {
+  display: grid;
+  grid-template-columns: 92px 1fr;
+  gap: 8px;
+  align-items: start;
+}
+.pdf-row > label {
+  font-weight: 600;
+  padding-top: 4px;
+}
+.pdf-row .inp {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+.pdf-row input.inp[type='text'],
+.pdf-row > input.inp {
+  width: 100%;
+  box-sizing: border-box;
+}
+.pdf-opts {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pdf-opts.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.pdf-opts.wrap {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.pdf-sum {
+  background: #f3f6fa;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.pdf-warn {
+  color: #b45309;
+  font-weight: 600;
+  margin-top: 4px;
+}

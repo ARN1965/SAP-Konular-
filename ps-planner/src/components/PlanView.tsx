@@ -25,6 +25,7 @@ import { Btn, DateCell, NumCell, SelectCell, TextCell } from './ui';
 import { approvalCounts, approvalState, setBudgetApproved } from '../lib/approval';
 import { Gantt, HEAD_H, ROW_H, bestZoom, computeRange, type Zoom } from './Gantt';
 import { DetailPanel } from './DetailPanel';
+import { PdfDialog } from './PdfDialog';
 import { PredCell } from './DepEditor';
 import { ExpenseCells, LaborCells, MilestoneCells, NodeAmountCells } from './PlanLineRow';
 import { addMilestone, canMoveMilestone, deleteMilestone, moveMilestone } from '../lib/revenue';
@@ -46,6 +47,7 @@ export function PlanView() {
   const { project, cost, selectedId, selectedLineId, select, selectLine, update, notify } = s;
   const [zoom, setZoom] = useState<Zoom>('week');
   const [showDetail, setShowDetail] = useState(true);
+  const [pdfOpen, setPdfOpen] = useState(false);
   const [showArrows, setShowArrows] = usePref<boolean>('plan-arrows', true);
   const [showLines, setShowLines] = usePref<boolean>('plan-lines', true);
   const [storedCols, setCols] = usePref<Record<ColKey, number>>('plan-cols3', migrateLegacyCols(localStorage.getItem(LEGACY_KEY)));
@@ -475,10 +477,24 @@ export function PlanView() {
             </Btn>
           </>
         )}
+        <Btn onClick={() => setPdfOpen(true)} title="Plan tablosunu ve Gantt'ı vektör PDF olarak indirir (varsayılan: tek sayfaya sığdırılır)">
+          ⬇ PDF indir
+        </Btn>
         <Btn active={s.focus} onClick={() => s.setFocus(!s.focus)} title="Üst başlığı ve sekmeleri gizleyip planı tüm ekrana yayar (Esc ile çıkılır)">
           {s.focus ? '⤡ Tam ekrandan çık (Esc)' : '⤢ Tam ekran'}
         </Btn>
       </div>
+      {pdfOpen && (
+        <PdfDialog
+          project={project}
+          rows={rows}
+          cost={cost}
+          zoom={zoom}
+          note={filtering ? `${nFilters} sütun filtresi etkin` : undefined}
+          onClose={() => setPdfOpen(false)}
+          notify={notify}
+        />
+      )}
       {fmenu && <FilterMenu col={fmenu.col} anchor={fmenu.rect} project={project} filter={filter} onChange={setFilter} onClose={() => setFmenu(null)} />}
       <div className="split" ref={splitRef}>
         <div className="plan-inner">
