@@ -6,7 +6,7 @@ import { computeCosts } from '../src/lib/calc';
 import { applyForecast } from '../src/lib/fx';
 import { addExpenseLine, updateExpenseLine } from '../src/lib/lines';
 import { setBudgetApproved } from '../src/lib/approval';
-import { buildCostTables, costByApproval, fxNote, tryProject, type CostViewPref } from '../src/lib/costView';
+import { buildCostTables, costByApproval, expenseMatchesApproval, fxNote, hiddenByApproval, tryProject, type CostViewPref } from '../src/lib/costView';
 import { exportCostSummary } from '../src/lib/excel';
 import { rootNode } from '../src/lib/tree';
 import type { Project, TaskNode } from '../src/types';
@@ -120,5 +120,28 @@ describe('Maliyet özeti görünümleri (TRY / planlanan PB, onay süzgeci)', ()
     const c = computeCosts(all);
     const [a] = buildCostTables(all, c, V('try', 'approved'));
     expect(a.total.planned).toBe(0);
+  });
+});
+
+describe('Masraflar sekmesi onay süzgeci', () => {
+  const { p, approvedId, unapprovedId } = setup();
+  const own = (id: string) => p.expenseLines.filter((l) => l.ownerId === id).map((l) => l.id);
+
+  it('satırın onayı bağlı olduğu task\'tan gelir; WBS satırları onaylı sayılır', () => {
+    const wbs = p.nodes.find((n) => n.kind === 'wbs')!;
+    expect(expenseMatchesApproval(p, unapprovedId, 'unapproved')).toBe(true);
+    expect(expenseMatchesApproval(p, unapprovedId, 'approved')).toBe(false);
+    expect(expenseMatchesApproval(p, approvedId, 'approved')).toBe(true);
+    expect(expenseMatchesApproval(p, approvedId, 'unapproved')).toBe(false);
+    expect(expenseMatchesApproval(p, wbs.id, 'approved')).toBe(true);
+    expect(expenseMatchesApproval(p, wbs.id, 'all')).toBe(true);
+  });
+
+  it('süzgeç altında görünmez kalacak yeni satırı yakalar', () => {
+    const added = addExpenseLine(p, unapprovedId);
+    expect(hiddenByApproval(added.project, 'approved', new Set([added.id]))).toEqual([added.id]);
+    expect(hiddenByApproval(added.project, 'unapproved', new Set([added.id]))).toEqual([]);
+    expect(hiddenByApproval(added.project, 'all', new Set([added.id]))).toEqual([]);
+    expect(own(approvedId).length).toBe(2);
   });
 });

@@ -21,6 +21,19 @@ export function costByApproval(p: Project, cost: CostResult, appr: ApprView): Co
   return filterCostLines(p, cost, (lc) => un.has(lc.ownerId) === (appr === 'unapproved'));
 }
 
+/** Masraf satırı onay süzgecine uyuyor mu? Onay durumu bağlı olduğu task'tan gelir (WBS'e bağlı satırlar onaylı sayılır). */
+export function expenseMatchesApproval(p: Project, ownerId: string, appr: ApprView): boolean {
+  if (appr === 'all') return true;
+  const unapproved = isUnapprovedTask(p.nodes.find((n) => n.id === ownerId));
+  return unapproved === (appr === 'unapproved');
+}
+
+/** Süzgeç altında görünmez kalacak satırlar: `watch` içindeki (görünür ya da yeni eklenen) satırlardan süzgece uymayanlar. */
+export function hiddenByApproval(p: Project, appr: ApprView, watch: Set<string>): string[] {
+  if (appr === 'all') return [];
+  return p.expenseLines.filter((l) => watch.has(l.id) && !expenseMatchesApproval(p, l.ownerId, appr)).map((l) => l.id);
+}
+
 /** "TRY göster": ana para birimi TRY değilse kurlar TRY'ye göre yeniden ifade edilir (aylık kur tablosu korunur). */
 export function tryProject(p: Project, months: YearMonth[]): Project {
   return p.baseCurrency === 'TRY' ? p : rebaseFx(p, 'TRY', months);

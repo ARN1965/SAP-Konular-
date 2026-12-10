@@ -4,24 +4,46 @@ import { useStore } from '../store';
 import { addMonths, formatDateTR, monthLabel } from '../lib/dates';
 import { addExpenseLine, canMoveLine, deleteLine, ensureExpenseType, extendMonthRange, moveLine, moveLineTo, updateExpenseLine } from '../lib/lines';
 import { EXP_COL, METHODS, METHOD_LABEL, expenseAmount, methodOf, pasteExpenseGrid, setDistributionMethod, setExpenseAmount, type DistMethod } from '../lib/expenses';
+import { APPR_LABEL, expenseMatchesApproval, hiddenByApproval, type ApprView } from '../lib/costView';
 import { flatten, uid } from '../lib/tree';
 import { lineSpanKey } from '../lib/schedule';
+import type { Project } from '../types';
 import { DistButton, Spark, nodePath } from './shared';
 import { useGridNav } from './gridNav';
+import { usePref } from './resize';
 import { Btn, NumCell, SelectCell, TextCell, fmt } from './ui';
 
-/** Masraf Planlama: Excel benzeri düzenlenebilir masraf tablosu (PS tablosuyla aynı gezinme/yapıştırma altyapısı). */
 export function ExpensesView() {
+  const { currentId } = useStore();
+  return <ExpensesViewInner key={currentId} projectKey={currentId} />;
+}
+
+/** Masraf Planlama: Excel benzeri düzenlenebilir masraf tablosu (PS tablosuyla aynı gezinme/yapıştırma altyapısı). */
+function ExpensesViewInner({ projectKey }: { projectKey: string }) {
   const { project, cost, update, notify, selectedId, undo, redo } = useStore();
   const months = cost.months;
+  const [appr, setAppr] = usePref<ApprView>(`exp-appr-${projectKey}`, 'all');
   const nodes = useMemo(() => flatten(project, true), [project]);
-  const lines = useMemo(() => {
+  const allLines = useMemo(() => {
     const order = new Map(nodes.map((r, i) => [r.node.id, i]));
     return project.expenseLines
       .map((l, i) => ({ l, i }))
       .sort((a, b) => (order.get(a.l.ownerId) ?? 0) - (order.get(b.l.ownerId) ?? 0) || a.i - b.i)
       .map((x) => x.l);
   }, [project.expenseLines, nodes]);
+  const lines = useMemo(() => allLines.filter((l) => expenseMatchesApproval(project, l.ownerId, appr)), [allLines, project, appr]);
+
+  /** Değişikliği uygular; süzgeç altında satır görünmez kalacaksa süzgeci "Tümü"ne alıp kullanıcıyı bilgilendirir. */
+  const apply = (next: Project): void => {
+    const known = new Set(project.expenseLines.map((l) => l.id));
+    const watch = new Set(lines.map((l) => l.id));
+    for (const l of next.expenseLines) if (!known.has(l.id)) watch.add(l.id);
+    update(() => next);
+    if (appr !== 'all' && hiddenByApproval(next, appr, watch).length) {
+      setAppr('all');
+      notify(`Satır, “${APPR_LABEL[appr]}” süzgecine uymadığı için görünmez kalacaktı; süzgeç “Tümü”ne alındı.`);
+    }
+  };
 
   const [owner, setOwner] = useState('');
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -36,11 +58,11 @@ export function ExpensesView() {
     redo,
     onPasteGrid: (grid, pos) => {
       const r = pasteExpenseGrid(project, grid, pos.r, pos.c, lines.map((x) => x.id), months, cost, ownerId);
-      update(() => r.project);
       notify(
         `${grid.length} satır × ${Math.max(...grid.map((g) => g.length))} sütun yapıştırıldı${r.created ? ` (${r.created} yeni satır)` : ''}.` +
           (r.warnings.length ? ` Uyarı: ${r.warnings.slice(0, 3).join(' | ')}${r.warnings.length > 3 ? ` (+${r.warnings.length - 3})` : ''}` : ''),
       );
+      apply(r.project);
     },
   });
 
@@ -101,9 +123,25 @@ export function ExpensesView() {
         <div style={{ width: 300 }}>
           <SelectCell value={ownerId} options={ownerOptions} onChange={setOwner} />
         </div>
-        <Btn kind="primary" disabled={!ownerId} onClick={() => update((p) => addExpenseLine(p, ownerId).project)}>
+        <Btn kind="primary" disabled={!ownerId} onClick={() => apply(addExpenseLine(project, ownerId).project)}>
           + Masraf satırı
         </Btn>
+        <span className="sep" />
+        <span className="row-gap" style={{ flexWrap: 'nowrap', gap: 6 }}>
+          <span className="muted">Bütçe onayı:</span>
+          <span className="seg" role="group" aria-label="Bütçe onayı süzgeci">
+            {(['all', 'approved', 'unapproved'] as const).map((a) => (
+              <Btn key={a} active={appr === a} onClick={() => setAppr(a)} title="Satırın onay durumu bağlı olduğu task'ın Bütçe durumundan gelir">
+                {APPR_LABEL[a]}
+              </Btn>
+            ))}
+          </span>
+        </span>
+        {appr !== 'all' && (
+          <span className="muted" data-testid="exp-appr-count">
+            {lines.length} / {allLines.length} satır
+          </span>
+        )}
         <span className="sep" />
         <span>Seçili {checked.size} satıra:</span>
         <div style={{ width: 210 }}>
@@ -167,7 +205,7 @@ export function ExpensesView() {
                     </Btn>
                   </td>
                   <td style={{ minWidth: 230 }}>
-                    <SelectCell value={l.ownerId} options={ownerOptions} onChange={(v) => update((p) => moveLineTo(p, 'expense', l.id, v))} />
+                    <SelectCell value={l.ownerId} options={ownerOptions} onChange={(v) => apply(moveLineTo(project, 'expense', l.id, v))} />
                   </td>
                   <td className="muted ro-date" title="WBS/task tarihlerinden (salt okunur)">
                     {sp ? formatDateTR(sp.start) : ''}
@@ -261,7 +299,11 @@ export function ExpensesView() {
           </tfoot>
         </table>
       </div>
-      {lines.length === 0 && <p className="muted">Henüz masraf satırı yok — "+ Masraf satırı" ile ekleyin ya da Excel'den yapıştırın.</p>}
+      {lines.length === 0 && (
+        <p className="muted">
+          {allLines.length > 0 ? `“${APPR_LABEL[appr]}” süzgecine uyan masraf satırı yok.` : 'Henüz masraf satırı yok — "+ Masraf satırı" ile ekleyin ya da Excel\'den yapıştırın.'}
+        </p>
+      )}
       <datalist id="exp-codes">
         {project.expenseTypes.map((t) => (
           <option key={t.id} value={t.code}>
