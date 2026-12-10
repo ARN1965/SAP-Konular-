@@ -4,6 +4,7 @@ import { exportToXlsx, importFromXlsx } from '../src/lib/excel';
 import { computeCosts, nodeTotals } from '../src/lib/calc';
 import { addExpenseLine, addLaborLine, addTaskExpenseLine, canMoveLine, deleteLine, mergedExpenseLines, moveLine, moveLineTo, setLineMonth, updateExpenseLine, updateLaborLine } from '../src/lib/lines';
 import { planRows } from '../src/lib/planRows';
+import { importMsdpi } from '../src/lib/msproject';
 import { rootNode, updateNode } from '../src/lib/tree';
 import type { Project, TaskNode } from '../src/types';
 
@@ -128,5 +129,20 @@ describe('Plan tablosunda manuel alt satırlar', () => {
     const r1 = nodeTotals(back, c1, rootNode(back)!.id);
     expect(r1.planned).toBeCloseTo(r0.planned, 2);
     expect(r1.monthly).toBeCloseTo(r0.monthly, 2);
+  });
+});
+
+describe("MPP'den gelen İşçilik task'ına masraf satırı", () => {
+  it('Autodesk Docs Lisansı altına satır eklenir, task tarihlerini miras alır ve Plan satırlarında görünür', () => {
+    const { project: tbs } = importMsdpi(readFileSync(new URL('../src/sample/tbs.xml', import.meta.url), 'utf8'), 'tbs.xml');
+    const t = tbs.nodes.find((n): n is TaskNode => n.kind === 'task' && n.name === 'Autodesk Docs Lisansı')!;
+    expect(t.taskType).toBe('labor');
+    const r = addExpenseLine(tbs, t.id);
+    const p1 = updateExpenseLine(r.project, r.id, { quantity: 2, unitPrice: 500, currency: tbs.baseCurrency });
+    const c = computeCosts(p1);
+    expect(c.lines.get(r.id)!.planned).toBe(1000);
+    expect(mergedExpenseLines(p1).has(t.id)).toBe(false);
+    expect(planRows(p1, true).some((x) => x.type === 'expense' && x.line.id === r.id)).toBe(true);
+    expect(nodeTotals(p1, c, t.id).plannedExpense).toBe(1000);
   });
 });

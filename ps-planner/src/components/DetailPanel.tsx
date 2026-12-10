@@ -6,7 +6,7 @@ import { Btn, Empty, fmt } from './ui';
 import { nodeTotals } from '../lib/calc';
 import { formatDateTR } from '../lib/dates';
 
-export function DetailPanel() {
+export function DetailPanel({ onAddExpense }: { onAddExpense?: () => void } = {}) {
   const { project, cost, selectedId, update, notify } = useStore();
   const node = getNode(project, selectedId);
   if (!node) return <Empty>Detayları görmek için soldaki tablodan ya da Gantt'tan bir WBS/task seçin.</Empty>;
@@ -24,7 +24,7 @@ export function DetailPanel() {
     update((p) => ({ ...p, laborLines: [...p.laborLines, { id: uid('l'), ownerId: node.id, resourceId: r.id, workHours: 40, distribution: { mode: 'task' } }] }));
   };
   const addExpense = () =>
-    update((p) => ({ ...p, expenseLines: [...p.expenseLines, { ...newExpenseLine(node.id, uid('e')), currency: p.baseCurrency }] }));
+    onAddExpense ? onAddExpense() : update((p) => ({ ...p, expenseLines: [...p.expenseLines, { ...newExpenseLine(node.id, uid('e')), currency: p.baseCurrency }] }));
 
   return (
     <div className="detail">

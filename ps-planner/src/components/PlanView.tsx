@@ -163,7 +163,11 @@ export function PlanView() {
   const wbsTarget = (): string => (sel ? (sel.kind === 'wbs' ? sel.id : sel.parentId ?? root.id) : root.id);
 
   const doAddLine = (kind: LineKind) => {
-    if (!sel) return;
+    const label = kind === 'labor' ? 'Personel' : 'Masraf';
+    if (!sel) {
+      notify(`${label} satırı eklemek için önce tablodan bir task ya da WBS satırı seçin.`);
+      return;
+    }
     let id: string | null = null;
     if (kind === 'labor' && project.resources.length === 0) {
       notify('Önce "Kaynaklar" sekmesinden en az bir personel ekleyin.');
@@ -175,8 +179,16 @@ export function PlanView() {
       id = r.id;
       return r.project;
     });
-    if (id) selectLine(id, sel.id);
-    filterNote();
+    if (!id) {
+      notify(`${label} satırı eklenemedi: "${sel.name}" satırının altına satır eklenemiyor.`);
+      return;
+    }
+    selectLine(id, sel.id);
+    const hidden = !showLines;
+    if (hidden) setShowLines(true);
+    if (filtering) filterNote();
+    else notify(`${label} satırı "${sel.name}" altına eklendi${hidden ? ' ("Alt satırlar" görünümü açıldı)' : ''}; tarihleri task'tan gelir. Miktar/ÖB/Birim fiyat/PB/Dağıtım'ı satırdan düzenleyin.`);
+    setTimeout(() => document.querySelector('.plan-table .p-row.sel, .p-row.sel')?.scrollIntoView({ block: 'nearest' }), 60);
   };
 
   const doAddMilestone = () => {
@@ -359,10 +371,10 @@ export function PlanView() {
         <Btn onClick={() => doAddTask('expense')} title="Seçili WBS'in altına masraf task'ı ekler">
           + Masraf task'ı
         </Btn>
-        <Btn onClick={() => doAddLine('labor')} disabled={!sel} title="Seçili task/WBS'in altına personel (işçilik) satırı ekler">
+        <Btn onClick={() => doAddLine('labor')} title="Seçili task/WBS'in altına personel (işçilik) satırı ekler (önce bir satır seçin)">
           + Personel satırı
         </Btn>
-        <Btn onClick={() => doAddLine('expense')} disabled={!sel} title="Seçili task/WBS'in altına masraf satırı ekler">
+        <Btn onClick={() => doAddLine('expense')} title="Seçili task/WBS'in altına masraf satırı ekler (işçilik ve masraf task'ları dahil; önce bir satır seçin)">
           + Masraf satırı
         </Btn>
         <Btn onClick={doAddMilestone} disabled={!sel} title="Seçili WBS/task'ın altına gelir milestone'u (◆) ekler">
@@ -664,7 +676,7 @@ export function PlanView() {
         <>
           <div className="v-split" title="Yüksekliği sürükleyerek değiştirin (çift tıklayın: varsayılan)" onPointerDown={resizeDetail} onDoubleClick={() => setDetailH(null)} />
           <div className="detail-wrap" ref={detailRef} style={detailH ? { height: detailH } : undefined}>
-            <DetailPanel />
+            <DetailPanel onAddExpense={() => doAddLine('expense')} />
           </div>
         </>
       )}
